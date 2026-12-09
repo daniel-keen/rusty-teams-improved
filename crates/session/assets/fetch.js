@@ -50,9 +50,9 @@
       token = entry.secret; expiresOn = expires;
     }
     const cached = cache[cacheKey];
-    if (!token && !forceRefresh && cached && fresh(cached.expires)) {
-      if (grants(cached.scopes)) token = cached.token;
-      else return {token: null, refreshError: `the app is not granted ${scope}`};
+    if (!forceRefresh && cached && fresh(cached.expires)) {
+      if (grants(cached.scopes) && cached.expires > expiresOn) token = cached.token;
+      else if (!token && !grants(cached.scopes)) return {token: null, refreshError: `the app is not granted ${scope}`};
     }
     const refreshTokens = entries
       .filter(entry => entry.credentialType === 'RefreshToken' && ownAccount(entry))

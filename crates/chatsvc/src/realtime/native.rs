@@ -300,6 +300,23 @@ fn status_payload(kind: &str, detail: &str) -> String {
     json!({"channel": "status", "kind": kind, "detail": detail}).to_string()
 }
 
+fn disconnect_reason(data: &str) -> String {
+    let trimmed = data.trim();
+    if trimmed.is_empty() {
+        return "disconnected".to_owned();
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed)
+        && let Some(reason) = value
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|reason| !reason.is_empty())
+    {
+        return short(reason);
+    }
+    short(trimmed)
+}
+
 struct PendingReply {
     headers: Value,
     deadline: tokio::time::Instant,
@@ -307,7 +324,10 @@ struct PendingReply {
 
 enum Ended {
     Stopped(Option<oneshot::Sender<()>>),
-    Lost { was_ready: bool },
+    Lost {
+        was_ready: bool,
+        detail: Option<String>,
+    },
 }
 
 /// Trouter over a websocket of its own; only the token lookup and the registrar calls run in the app tab, which may stay parked.
@@ -401,7 +421,10 @@ impl NativeTrouter {
             let ended = match connected {
                 Ok(connection) => self.drive(connection, &mut stop).await,
                 Err(Some(done)) => Ended::Stopped(Some(done)),
-                Err(None) => Ended::Lost { was_ready: false },
+                Err(None) => Ended::Lost {
+                    was_ready: false,
+                    detail: None,
+                },
             };
             match ended {
                 Ended::Stopped(done) => {
@@ -411,9 +434,12 @@ impl NativeTrouter {
                     }
                     return;
                 }
-                Ended::Lost { was_ready } => {
-                    if was_ready {
-                        self.forward(&status_payload("disconnected", "closed"));
+                Ended::Lost { was_ready, detail } => {
+                    if !was_ready {
+                        self.force_refresh = true;
+                    }
+                    if let Some(detail) = detail {
+                        self.forward(&status_payload("disconnected", &detail));
                     }
                     self.retry += 1;
                     let delay = Duration::from_secs(1u64 << self.retry.min(5)).min(MAX_BACKOFF);
@@ -502,26 +528,76 @@ impl NativeTrouter {
                 .unwrap_or_else(far_future);
             tokio::select! {
                 frame = connection.socket.next() => {
-                    let Some(Ok(message)) = frame else { return Ended::Lost { was_ready: connection.ready } };
+                    let message = match frame {
+                        Some(Ok(message)) => message,
+                        Some(Err(error)) => {
+                            let detail = if connection.ready {
+                                format!("closed: {}", short(&error.to_string()))
+                            } else {
+                                format!("closed_before_ready: {}", short(&error.to_string()))
+                            };
+                            return Ended::Lost {
+                                was_ready: connection.ready,
+                                detail: Some(detail),
+                            };
+                        }
+                        None => {
+                            let detail = if connection.ready {
+                                "closed".to_owned()
+                            } else {
+                                "closed_before_ready".to_owned()
+                            };
+                            return Ended::Lost {
+                                was_ready: connection.ready,
+                                detail: Some(detail),
+                            };
+                        }
+                    };
                     let text = match message {
                         Message::Text(text) => text.to_string(),
-                        Message::Close(_) => return Ended::Lost { was_ready: connection.ready },
+                        Message::Close(close) => {
+                            let base = if connection.ready {
+                                "closed"
+                            } else {
+                                "closed_before_ready"
+                            };
+                            let detail = match close {
+                                Some(frame) if !frame.reason.is_empty() => {
+                                    format!("{base}: {} {}", frame.code, short(&frame.reason))
+                                }
+                                Some(frame) => format!("{base}: {}", frame.code),
+                                None => base.to_owned(),
+                            };
+                            return Ended::Lost {
+                                was_ready: connection.ready,
+                                detail: Some(detail),
+                            };
+                        }
                         _ => continue,
                     };
                     connection.last_frame = Instant::now();
                     if !self.on_frame(&mut connection, &text).await {
                         let _ = connection.socket.close(None).await;
-                        return Ended::Lost { was_ready: connection.ready };
+                        return Ended::Lost {
+                            was_ready: connection.ready,
+                            detail: None,
+                        };
                     }
                 }
                 _ = sleep_until(connect_deadline), if !connection.ready => {
                     let _ = connection.socket.close(None).await;
-                    return Ended::Lost { was_ready: false };
+                    return Ended::Lost {
+                        was_ready: false,
+                        detail: Some("connect_timeout".to_owned()),
+                    };
                 }
                 _ = ping.tick() => {
                     if connection.last_frame.elapsed() > SILENCE_LIMIT {
                         let _ = connection.socket.close(None).await;
-                        return Ended::Lost { was_ready: connection.ready };
+                        return Ended::Lost {
+                            was_ready: connection.ready,
+                            detail: Some("silence_timeout".to_owned()),
+                        };
                     }
                     self.send_event(&mut connection, "ping", json!([])).await;
                     if connection.ready && self.registered_at.is_some_and(|at| at.elapsed() > REREGISTER_AFTER) {
@@ -570,6 +646,12 @@ impl NativeTrouter {
             return true;
         };
         match frame.kind {
+            '0' => {
+                let reason = disconnect_reason(frame.data);
+                self.force_refresh = true;
+                self.forward(&status_payload("disconnected", &format!("disconnect: {reason}")));
+                return false;
+            }
             '1' => {
                 let authenticate = json!({"name": "user.authenticate", "args": [{"headers": {
                     "X-Ms-Test-User": "False", "Authorization": format!("Bearer {}", connection.token), "X-MS-Migration": "True",
@@ -577,6 +659,14 @@ impl NativeTrouter {
                 send(connection, format!("5:::{authenticate}")).await;
             }
             '2' => send(connection, "2::".to_owned()).await,
+            '7' => {
+                let reason = disconnect_reason(frame.data);
+                if !connection.ready {
+                    self.force_refresh = true;
+                }
+                self.forward(&status_payload("disconnected", &format!("error: {reason}")));
+                return false;
+            }
             '5' => {
                 let Ok(event) = serde_json::from_str::<Value>(frame.data) else {
                     return true;
@@ -944,5 +1034,17 @@ mod tests {
             notification_payload("unifiedPresenceService", Some(&json!({"presence": []})), 5)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn disconnect_reason_extracts_trouter_unauthorized_frame() {
+        let frame = parse_frame(
+            r#"0:::{"reason":"unauthorized","claims":"Bearer token_types=\"skype AAD CAE\""}"#,
+        )
+        .unwrap();
+        assert_eq!(frame.kind, '0');
+        assert_eq!(disconnect_reason(frame.data), "unauthorized");
+        assert_eq!(disconnect_reason(""), "disconnected");
+        assert_eq!(disconnect_reason("rate_limited"), "rate_limited");
     }
 }
