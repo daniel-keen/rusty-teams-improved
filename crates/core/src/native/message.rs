@@ -46,6 +46,7 @@ pub(crate) fn graph_message_json(conversation_id: &str, native: &Value) -> Optio
         "from": sender,
         "importance": text(properties, &["importance"]),
         "subject": text(properties, &["subject"]),
+        "policyViolation": policy_violation(properties),
         "reactions": reactions(native),
     });
     if is_event(message_type) {
@@ -116,6 +117,22 @@ fn is_user_message(message_type: &str) -> bool {
     message_type == "Text" || message_type.starts_with("RichText")
 }
 
+fn policy_violation(properties: &Value) -> Value {
+    for key in ["policyViolation", "dlp"] {
+        let value = &properties[key];
+        if value.is_object() {
+            return value.clone();
+        }
+        if let Some(raw) = value.as_str()
+            && let Ok(parsed) = serde_json::from_str::<Value>(raw)
+            && parsed.is_object()
+        {
+            return parsed;
+        }
+    }
+    Value::Null
+}
+
 fn sender(native: &Value) -> Value {
     let Some(mri) = text(native, &["from"]).and_then(|from| from.rsplit('/').next()) else {
         return Value::Null;
@@ -179,17 +196,28 @@ fn mentions(properties: &Value, texts: &std::collections::HashMap<String, String
 fn file_attachments(properties: &Value) -> Vec<Value> {
     json_list(&properties["files"])
         .iter()
-        .filter_map(|file| {
-            let id = text(file, &["itemid", "id"])?;
+        .enumerate()
+        .filter_map(|(index, file)| {
             let url = file
                 .pointer("/fileInfo/fileUrl")
                 .and_then(Value::as_str)
-                .or_else(|| text(file, &["objectUrl"]))?;
+                .filter(|url| !url.is_empty())
+                .or_else(|| text(file, &["objectUrl"]))
+                .or_else(|| {
+                    file.pointer("/fileInfo/shareUrl")
+                        .and_then(Value::as_str)
+                        .filter(|url| !url.is_empty())
+                })?;
+            let id = ["itemid", "id", "itemId"]
+                .iter()
+                .find_map(|key| file.get(*key).and_then(chatsvc::id_text))
+                .or_else(|| file.pointer("/fileInfo/itemId").and_then(chatsvc::id_text))
+                .unwrap_or_else(|| format!("file-{index}"));
             Some(json!({
                 "id": id,
                 "contentType": "reference",
                 "contentUrl": url,
-                "name": text(file, &["fileName", "title"]),
+                "name": text(file, &["fileName", "title", "name"]),
             }))
         })
         .collect()
@@ -497,6 +525,46 @@ mod tests {
                 .unwrap()
                 .call_event_json
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn chatsvc_policy_violation_property_is_mapped() {
+        let policy = json!({
+            "dlpAction": "blockAccess",
+            "policyTip": {
+                "generalText": "Blocked by messaging safety policy."
+            }
+        });
+        let msg = native(
+            "RichText/Html",
+            "<p>See attached</p>",
+            json!({"policyViolation": policy.to_string()}),
+        );
+        let graph = graph_message(CHAT, &msg).unwrap();
+        let record = message_record(CHAT, &graph).unwrap();
+        assert_eq!(
+            record.policy_violation.as_deref(),
+            Some("Blocked by messaging safety policy.")
+        );
+    }
+
+    #[test]
+    fn file_attachments_fall_back_when_file_url_is_empty_or_id_is_camel_case() {
+        let message = native(
+            "RichText/Html",
+            "",
+            json!({
+                "files": r#"[{"itemId":42,"title":"clip.mp4","objectUrl":"https://contoso-my.sharepoint.com/personal/ann/clip.mp4","fileInfo":{"fileUrl":""}}]"#,
+            }),
+        );
+        let graph = graph_message(CHAT, &message).unwrap();
+        assert_eq!(graph.attachments.len(), 1);
+        assert_eq!(graph.attachments[0].id.as_deref(), Some("42"));
+        assert_eq!(graph.attachments[0].name.as_deref(), Some("clip.mp4"));
+        assert_eq!(
+            graph.attachments[0].content_url.as_deref(),
+            Some("https://contoso-my.sharepoint.com/personal/ann/clip.mp4")
         );
     }
 }

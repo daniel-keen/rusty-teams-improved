@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use session::{App, Scope, Session};
 
 use crate::error::{Error, Result};
-use crate::links::{LinkImage, fetch_image_view, trusted_ams_image_url};
+use crate::links::{LinkImage, fetch_image_view, trusted_ams_object_url};
 use crate::messages::ensure_success;
 use crate::pins::transport::{CSA_RESOURCE, CSA_SCOPE, skype_fetch_answer};
 
@@ -135,7 +135,7 @@ impl Ams {
 
     /// Reads an AMS image view such as `.../v1/objects/{id}/views/imgo` with the Skype token.
     pub async fn download_image(&self, url: &str) -> Result<LinkImage> {
-        let Some(url) = trusted_ams_image_url(url) else {
+        let Some(url) = trusted_ams_object_url(url) else {
             return Err(Error::UnexpectedAnswer(format!(
                 "not an AMS image url: {url}"
             )));

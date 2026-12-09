@@ -147,12 +147,13 @@ impl<R: Remote> SyncEngine<R> {
 }
 
 fn file_extension(content_type: &str, bytes: &[u8]) -> &'static str {
-    let kind = if content_type.is_empty() {
-        sniff(bytes).map_or("", |info| info.content_type)
-    } else {
-        content_type
-    };
-    match kind {
+    let media_type = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match media_type.as_str() {
         "image/png" => "png",
         "image/jpeg" | "image/jpg" => "jpg",
         "image/gif" => "gif",
@@ -161,6 +162,51 @@ fn file_extension(content_type: &str, bytes: &[u8]) -> &'static str {
         "video/mp4" => "mp4",
         "video/quicktime" => "mov",
         "video/webm" => "webm",
-        _ => "bin",
+        _ => sniff_file_extension(bytes),
+    }
+}
+
+fn sniff_file_extension(bytes: &[u8]) -> &'static str {
+    if let Some(info) = sniff(bytes) {
+        return match info.content_type {
+            "image/png" => "png",
+            "image/jpeg" | "image/jpg" => "jpg",
+            "image/gif" => "gif",
+            "image/webp" => "webp",
+            "image/bmp" => "bmp",
+            _ => "bin",
+        };
+    }
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        if &bytes[8..12] == b"qt  " {
+            return "mov";
+        }
+        return "mp4";
+    }
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return "webm";
+    }
+    "bin"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_extension;
+
+    #[test]
+    fn video_clips_get_playable_extensions_even_with_generic_content_types() {
+        assert_eq!(file_extension("video/mp4; codecs=avc1", b""), "mp4");
+        assert_eq!(
+            file_extension("application/octet-stream", b"\x00\x00\x00\x18ftypmp42"),
+            "mp4"
+        );
+        assert_eq!(
+            file_extension("", b"\x00\x00\x00\x14ftypqt  "),
+            "mov"
+        );
+        assert_eq!(
+            file_extension("application/octet-stream", b"\x1A\x45\xDF\xA3rest"),
+            "webm"
+        );
     }
 }

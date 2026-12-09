@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use store::MessageRecord;
 
 use crate::adaptive_card::{AdaptiveCard, card_content_text};
-use crate::ams_video::{thumbnail_video_url, video_thumbnail_url};
+use crate::ams_video::{
+    thumbnail_video_url, uri_object_external_video, uri_object_thumbnail_url,
+    video_element_external_url, video_element_thumbnail_url,
+};
 use crate::external_image::{external_image_url, is_giphy_url};
 use crate::forwarded::{
     ForwardHeader, ForwardInfo, forwarded_texts, inline_forwards, no_forward_header,
@@ -77,7 +80,8 @@ impl FileKind {
             "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg" | "heic" | "tif" | "tiff" => {
                 FileKind::Image
             }
-            "mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v" => FileKind::Video,
+            "mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v" | "3gp" | "wmv" | "flv" | "mpeg"
+            | "mpg" | "ogv" | "ts" | "mts" => FileKind::Video,
             "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" => FileKind::Archive,
             _ => FileKind::Other,
         }
@@ -370,7 +374,8 @@ pub fn images(record: &MessageRecord) -> Vec<ImageRef> {
         let src = value.attr("src").filter(|src| !src.is_empty());
         let Some(url) = (match value.name() {
             "img" if !is_emoji => src.map(str::to_owned),
-            "video" => src.and_then(video_thumbnail_url),
+            "video" => video_element_thumbnail_url(element),
+            "uriobject" => uri_object_thumbnail_url(element),
             _ => None,
         }) else {
             continue;
@@ -417,6 +422,11 @@ pub fn edit_preserved(record: &MessageRecord) -> EditPreserved {
             .is_some_and(|itemtype| itemtype.contains(EMOJI_ITEMTYPE));
         match value.name() {
             "img" if !is_emoji && value.attr("src").is_some_and(|src| !src.is_empty()) => {
+                preserved
+                    .images_html
+                    .push_str(&format!("<p>{}</p>", element.html()));
+            }
+            "video" if video_element_thumbnail_url(element).is_some() => {
                 preserved
                     .images_html
                     .push_str(&format!("<p>{}</p>", element.html()));
@@ -502,7 +512,8 @@ impl FileCard {
 /// File attachments (`reference` type) with a name and a URL. `size` is rarely known; Graph does not send it for these.
 pub fn files(record: &MessageRecord) -> Vec<FileCard> {
     let all = attachments(record);
-    all.iter()
+    let mut cards: Vec<FileCard> = all
+        .iter()
         .filter(|attachment| attachment.is_file())
         .map(|attachment| FileCard {
             kind: attachment.file_kind(),
@@ -523,7 +534,62 @@ pub fn files(record: &MessageRecord) -> Vec<FileCard> {
                 size: None,
             })
         }))
-        .collect()
+        .collect();
+    if !record.deleted && !record.body_html.is_empty() {
+        let mut seen_urls: HashSet<String> = cards
+            .iter()
+            .filter(|card| !card.open_url.is_empty())
+            .map(|card| card.open_url.clone())
+            .collect();
+        let fragment = Html::parse_fragment(&inline_forwards(
+            record,
+            record.body_html.clone(),
+            &no_forward_header,
+        ));
+        for element in fragment
+            .root_element()
+            .descendants()
+            .filter_map(ElementRef::wrap)
+        {
+            let found = match element.value().name() {
+                "video" => video_element_external_url(element).map(|url| {
+                    let name = element
+                        .value()
+                        .attr("title")
+                        .or_else(|| element.value().attr("alt"))
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned);
+                    (url, name)
+                }),
+                "uriobject" => uri_object_external_video(element),
+                _ => None,
+            };
+            let Some((url, name)) = found else {
+                continue;
+            };
+            if !seen_urls.insert(url.clone()) {
+                continue;
+            }
+            let name = name
+                .or_else(|| file_name_from_url(&url))
+                .unwrap_or_else(|| "Video".to_owned());
+            cards.push(FileCard {
+                name,
+                kind: FileKind::Video,
+                content_type: Some("video/mp4".to_owned()),
+                size: None,
+                open_url: url,
+            });
+        }
+    }
+    cards
+}
+
+fn file_name_from_url(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    let segment = path.rsplit('/').next()?;
+    (!segment.is_empty() && segment.contains('.')).then(|| segment.to_owned())
 }
 
 /// Text for the clipboard: body and card text, mentions as `@name`, no markup.
@@ -1010,6 +1076,7 @@ mod tests {
             mentions_json: "[]".to_owned(),
             call_event_json: None,
             importance: Default::default(),
+            policy_violation: None,
         }
     }
 
@@ -1553,6 +1620,57 @@ mod tests {
                 MentionInput::user("U1", "Ada Lovelace"),
                 MentionInput::user("U2", "Bob"),
             ]
+        );
+    }
+
+    #[test]
+    fn asyncgw_and_uri_object_videos_produce_playable_thumbnails() {
+        const CLIP: &str =
+            "https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d4-xyz/views/video";
+        const THUMB: &str =
+            "https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d4-xyz/views/thumbnail";
+        let video_record = MessageRecord {
+            body_html: format!(
+                r#"<p><video src="{CLIP}" itemscope="" itemtype="http://schema.skype.com/AMSVideo" width="720" height="1280"></video></p>"#
+            ),
+            ..MessageRecord::default()
+        };
+        let found = images(&video_record);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].url, THUMB);
+        assert_eq!((found[0].width, found[0].height), (Some(720), Some(1280)));
+        assert_eq!(found[0].video_url().as_deref(), Some(CLIP));
+        assert!(message_spans(&video_record).contains(&Span::Image {
+            hosted_content_url: THUMB.to_owned(),
+        }));
+
+        let uri_record = MessageRecord {
+            body_html: r#"<URIObject type="Video.1/Message.1" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d4-xyz" url_thumbnail="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d4-xyz/views/thumbnail"><OriginalName v="IMG_1234.mp4"/></URIObject>"#.to_owned(),
+            ..MessageRecord::default()
+        };
+        let uri_found = images(&uri_record);
+        assert_eq!(uri_found.len(), 1);
+        assert_eq!(uri_found[0].url, THUMB);
+        assert_eq!(uri_found[0].video_url().as_deref(), Some(CLIP));
+        assert!(message_spans(&uri_record).contains(&Span::Image {
+            hosted_content_url: THUMB.to_owned(),
+        }));
+    }
+
+    #[test]
+    fn non_ams_video_elements_surface_as_video_file_cards() {
+        let record = MessageRecord {
+            body_html: r#"<p><video src="https://contoso-my.sharepoint.com/personal/ann/Documents/demo.mp4" title="Demo clip"></video></p>"#.to_owned(),
+            ..MessageRecord::default()
+        };
+        assert!(images(&record).is_empty());
+        let cards = files(&record);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].kind, FileKind::Video);
+        assert_eq!(cards[0].name, "Demo clip");
+        assert_eq!(
+            cards[0].open_url,
+            "https://contoso-my.sharepoint.com/personal/ann/Documents/demo.mp4"
         );
     }
 }

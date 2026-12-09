@@ -83,7 +83,7 @@ pub fn is_event_preview(text: &str) -> bool {
 
 /// The chat list line for a message, with the Teams labels for bodies without text.
 pub fn message_preview(html: &str, attachments: &[AttachmentInfo]) -> Option<String> {
-    if html.contains("<video") {
+    if has_video_markup(html) {
         return Some(VIDEO_PREVIEW.to_owned());
     }
     let mut parts = BodyParts::default();
@@ -98,6 +98,14 @@ pub fn message_preview(html: &str, attachments: &[AttachmentInfo]) -> Option<Str
         return Some(IMAGE_PREVIEW.to_owned());
     }
     attachment_label(attachments)
+}
+
+fn has_video_markup(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    lower.contains("<video")
+        || (lower.contains("<uriobject")
+            && (lower.contains("type=\"video.") || lower.contains("type='video."))
+            && !lower.contains("callrecording"))
 }
 
 fn attachment_label(attachments: &[AttachmentInfo]) -> Option<String> {
@@ -272,6 +280,12 @@ impl OwnedPreview {
             None
         } else if regular {
             html.and_then(|html| message_preview(html, &[]))
+                .or_else(|| {
+                    message
+                        .policy_violation
+                        .as_ref()
+                        .and_then(graph::PolicyViolation::display_text)
+                })
         } else {
             detail.and_then(system_event_preview).map(str::to_owned)
         };
@@ -304,6 +318,7 @@ impl OwnedPreview {
             (roster.change == RosterChange::Added).then(|| USER_ADDED_PREVIEW.to_owned())
         } else {
             message_preview(&record.body_html, &attachments(record))
+                .or_else(|| record.policy_violation.clone())
         };
         let sender = event.is_none() && roster.is_none();
         OwnedPreview {
@@ -649,5 +664,13 @@ mod tests {
         let ended = call_record("Ended");
         assert!(keeps_previous_line(&ended));
         assert!(OwnedPreview::from_record(&ended).call);
+    }
+
+    #[test]
+    fn uri_object_video_messages_preview_as_video() {
+        let uri_video = r#"<URIObject type="Video.1/Message.1" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/a"></URIObject>"#;
+        assert_eq!(message_preview(uri_video, &[]).as_deref(), Some(VIDEO_PREVIEW));
+        let recording = r#"<URIObject type="Video.2/CallRecording.1"></URIObject>"#;
+        assert_eq!(message_preview(recording, &[]), None);
     }
 }

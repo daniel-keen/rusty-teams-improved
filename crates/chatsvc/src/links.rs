@@ -15,9 +15,12 @@ pub const LINK_PROXY_HOST_SUFFIX: &str = ".asyncgw.teams.microsoft.com";
 const LIST_VIEW: &str = "msnp24Equivalent";
 const HOSTED_CONTENTS_SEGMENT: &str = "/hostedContents/";
 const HOSTED_URL_KEY: &str = ",url=";
-const LINK_PROXY_HOSTS: [HostRule; 1] = [HostRule::Domain("asyncgw.teams.microsoft.com")];
+const LINK_PROXY_HOSTS: [HostRule; 2] = [
+    HostRule::Domain("asyncgw.teams.microsoft.com"),
+    HostRule::Domain("asyncgw.teams.cloud.microsoft"),
+];
 const AMS_HOSTS: [HostRule; 1] = [HostRule::Domain("asm.skype.com")];
-const AMS_OBJECT_HOSTS: [HostRule; 2] = [AMS_HOSTS[0], LINK_PROXY_HOSTS[0]];
+const AMS_OBJECT_HOSTS: [HostRule; 3] = [AMS_HOSTS[0], LINK_PROXY_HOSTS[0], LINK_PROXY_HOSTS[1]];
 const OBJECTS_PATH: &str = "/v1/objects/";
 const VIEWS_SEGMENT: &str = "/views/";
 const FULL_SIZE_VIEW_PREFIX: &str = "imgpsh_fullsize";
@@ -95,14 +98,18 @@ pub fn trusted_ams_image_url(url: &str) -> Option<Url> {
     trusted_https_url(url, &AMS_HOSTS).filter(|parsed| parsed.path().starts_with(OBJECTS_PATH))
 }
 
+pub fn trusted_ams_object_url(url: &str) -> Option<Url> {
+    trusted_https_url(url, &AMS_OBJECT_HOSTS)
+        .filter(|parsed| parsed.path().starts_with(OBJECTS_PATH))
+}
+
 /// The full-resolution view of the AMS image at `url` (a plain AMS view or a Graph `hostedContents` link to one).
 /// Messages carry the compressed `imgo` view; Teams swaps to this view when the image is opened.
 /// `None` for other images, video clips and thumbnails, and views that already are full size.
 pub fn ams_full_size_url(url: &str) -> Option<String> {
     let decoded = hosted_content_image_url(url);
     let url = decoded.as_deref().unwrap_or(url);
-    let parsed = trusted_https_url(url, &AMS_OBJECT_HOSTS)
-        .filter(|parsed| parsed.path().starts_with(OBJECTS_PATH))?;
+    let parsed = trusted_ams_object_url(url)?;
     let (object, view) = parsed.as_str().rsplit_once(VIEWS_SEGMENT)?;
     let still_picture = view.starts_with("img") && !view.contains(['/', '?', '#']);
     (still_picture && !view.starts_with(FULL_SIZE_VIEW_PREFIX))
@@ -417,6 +424,9 @@ mod tests {
         assert!(is_link_image_url(
             "https://de-prod.asyncgw.teams.microsoft.com/urlp/v1/url/image/Thumbnail?url=x"
         ));
+        assert!(is_link_image_url(
+            "https://us-prod.asyncgw.teams.cloud.microsoft/v1/objects/a/views/video"
+        ));
         assert!(!is_link_image_url(
             "https://evil.example/?a=.asyncgw.teams.microsoft.com"
         ));
@@ -442,5 +452,24 @@ mod tests {
             assert!(!is_ams_image_url(bypass), "{bypass}");
             assert_eq!(ams_full_size_url(&format!("{bypass}/views/imgo")), None);
         }
+    }
+
+    #[test]
+    fn ams_objects_are_recognized_on_asm_and_asyncgw_hosts() {
+        assert!(is_ams_object_url(
+            "https://eu-api.asm.skype.com/v1/objects/0-weu-d1-abc/views/video"
+        ));
+        assert!(is_ams_object_url(
+            "https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d4-xyz/views/video"
+        ));
+        assert!(is_ams_object_url(
+            "https://us-prod.asyncgw.teams.cloud.microsoft/v1/objects/0-eus-d4-xyz/views/thumbnail"
+        ));
+        assert!(!is_ams_object_url(
+            "https://de-prod.asyncgw.teams.microsoft.com/urlp/v1/url/image/Thumbnail?url=x"
+        ));
+        assert!(!is_ams_object_url(
+            "https://evil.example/v1/objects/a/views/video"
+        ));
     }
 }

@@ -1,6 +1,6 @@
 use scraper::{ElementRef, Html, Node};
 
-use crate::ams_video::video_thumbnail_url;
+use crate::ams_video::{uri_object_thumbnail_url, video_element_thumbnail_url};
 use crate::jumbo::without_repeated_skin_tone;
 use crate::stored::quote_time;
 
@@ -203,6 +203,7 @@ fn convert_unindented(element: ElementRef<'_>, spans: &mut Vec<Span>) {
         "customemoji" => push_custom_emoji(element, spans),
         "img" => push_image(element, spans),
         "video" => push_video(element, spans),
+        "uriobject" => push_uri_object(element, spans),
         _ => spans.extend(convert_children(element)),
     }
 }
@@ -474,7 +475,17 @@ fn push_image(element: ElementRef<'_>, spans: &mut Vec<Span>) {
 
 /// A Teams video clip draws as its thumbnail; other videos keep only their fallback content.
 fn push_video(element: ElementRef<'_>, spans: &mut Vec<Span>) {
-    match element.value().attr("src").and_then(video_thumbnail_url) {
+    match video_element_thumbnail_url(element) {
+        Some(thumbnail) => spans.push(Span::Image {
+            hosted_content_url: thumbnail,
+        }),
+        None => spans.extend(convert_children(element)),
+    }
+}
+
+/// A Teams/Skype `<URIObject type="Video...">` clip draws as its AMS thumbnail.
+fn push_uri_object(element: ElementRef<'_>, spans: &mut Vec<Span>) {
+    match uri_object_thumbnail_url(element) {
         Some(thumbnail) => spans.push(Span::Image {
             hosted_content_url: thumbnail,
         }),
