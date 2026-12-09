@@ -53,7 +53,7 @@ use crate::sidebar_model::Step;
 use crate::theme;
 use crate::updater::{self, IdleInputs, UpdateStatus};
 use crate::user_activity::{self, UserInput};
-use app_ui_kit::layout::{ISLAND_GAP, SIDEBAR_WIDTH};
+use app_ui_kit::layout::{ISLAND_GAP, RAIL_WIDTH, SIDEBAR_WIDTH};
 use app_ui_kit::render::hooks::RenderHooks;
 use gpui_kit::prelude::FluentBuilder as _;
 
@@ -195,6 +195,27 @@ fn watch_releases(running_tag: &'static str, cx: &mut App) {
 }
 
 const DEMO_UPDATE_VARIABLE: &str = "TEAMS_DEMO_UPDATE";
+const SIDEBAR_WIDTH_META_KEY: &str = "ui.sidebar_width";
+const SIDEBAR_MIN_WIDTH: f32 = 200.;
+const SIDEBAR_MAX_WIDTH: f32 = 560.;
+const MAIN_MIN_WIDTH: f32 = 260.;
+
+#[derive(Clone, Copy)]
+struct SidebarResize {
+    start_x: f32,
+    start_width: f32,
+}
+
+fn clamp_sidebar_width(desired: f32, viewport_width: f32) -> f32 {
+    let max = if viewport_width > 0. {
+        let max_for_viewport = (viewport_width - RAIL_WIDTH - 2. * ISLAND_GAP - MAIN_MIN_WIDTH)
+            .max(SIDEBAR_MIN_WIDTH);
+        SIDEBAR_MAX_WIDTH.min(max_for_viewport)
+    } else {
+        SIDEBAR_MAX_WIDTH
+    };
+    desired.clamp(SIDEBAR_MIN_WIDTH, max)
+}
 
 /// Entities created with the first main window that a reopened one takes over.
 #[derive(Clone)]
@@ -231,6 +252,9 @@ pub struct AppShell {
     profile_card: Option<Entity<ProfileCard>>,
     focus_handle: FocusHandle,
     open_target: Option<OpenTarget>,
+    sidebar_width: f32,
+    sidebar_resize: Option<SidebarResize>,
+    sidebar_resize_hovered: bool,
     update: UpdateStatus,
     splash: Splash,
     /// Cold-start email prompt (ADR 0031); `Some` only while [`Mode::needs_email_prompt`] holds.
@@ -498,6 +522,15 @@ impl AppShell {
             .mode
             .needs_email_prompt
             .then(|| cx.new(|cx| ColdStartEmailPrompt::new(state.clone(), window, cx)));
+        let sidebar_width = state
+            .read(cx)
+            .store
+            .meta(SIDEBAR_WIDTH_META_KEY)
+            .ok()
+            .flatten()
+            .and_then(|value| value.parse::<f32>().ok())
+            .map(|width| width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH))
+            .unwrap_or(SIDEBAR_WIDTH);
         let mut shell = AppShell {
             state,
             rail,
@@ -523,6 +556,9 @@ impl AppShell {
             profile_card: None,
             focus_handle,
             open_target,
+            sidebar_width,
+            sidebar_resize: None,
+            sidebar_resize_hovered: false,
             update: UpdateStatus::UpToDate,
             splash: Splash::default(),
             email_prompt,
@@ -1095,21 +1131,81 @@ impl AppShell {
         self.splash.render(&phase, way_home, cx)
     }
 
+    fn save_sidebar_width(&self, cx: &App) {
+        let _ = self
+            .state
+            .read(cx)
+            .store
+            .set_meta(SIDEBAR_WIDTH_META_KEY, &format!("{}", self.sidebar_width));
+    }
+
+    fn finish_sidebar_resize(&mut self, cx: &mut Context<Self>) {
+        if self.sidebar_resize.take().is_some() {
+            self.save_sidebar_width(cx);
+            cx.notify();
+        }
+    }
+
+    fn sidebar_resize_handle(&self, effective_width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let active = self.sidebar_resize.is_some();
+        let bar_color = if active {
+            theme::accent()
+        } else if self.sidebar_resize_hovered {
+            theme::border_strong()
+        } else {
+            transparent_black()
+        };
+        div()
+            .id("sidebar-resize-handle")
+            .w(px(ISLAND_GAP))
+            .h_full()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .py(px(12.))
+            .cursor_col_resize()
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if this.sidebar_resize_hovered != *hovered {
+                    this.sidebar_resize_hovered = *hovered;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if event.click_count >= 2 {
+                        this.sidebar_width = SIDEBAR_WIDTH;
+                        this.sidebar_resize = None;
+                        this.save_sidebar_width(cx);
+                    } else {
+                        this.sidebar_resize = Some(SidebarResize {
+                            start_x: f32::from(event.position.x),
+                            start_width: effective_width,
+                        });
+                    }
+                    cx.notify();
+                }),
+            )
+            .child(div().w(px(2.)).h_full().rounded_full().bg(bar_color))
+    }
+
     fn islands(
         &self,
         show_sidebar: bool,
+        sidebar_width: f32,
         calendar_open: bool,
         quick_view_open: bool,
         calls_open: bool,
         manage_team_open: bool,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> Div {
         h_flex()
             .debug_selector(|| "shell/islands".into())
             .flex_1()
             .min_h_0()
             .w_full()
-            .when(show_sidebar, |islands| islands.gap(px(ISLAND_GAP)))
             .pr(px(ISLAND_GAP))
             .pb(px(ISLAND_GAP))
             .child(h_flex().h_full().flex_none().child(self.rail.clone()).when(
@@ -1118,13 +1214,16 @@ impl AppShell {
                     group.child(
                         self.sidebar.clone().cached(
                             StyleRefinement::default()
-                                .w(px(SIDEBAR_WIDTH))
+                                .w(px(sidebar_width))
                                 .h_full()
                                 .flex_none(),
                         ),
                     )
                 },
             ))
+            .when(show_sidebar, |islands| {
+                islands.child(self.sidebar_resize_handle(sidebar_width, cx))
+            })
             .child(match () {
                 _ if calls_open => self
                     .calls_page
@@ -1259,10 +1358,51 @@ impl Render for AppShell {
                 }
             }),
         );
+        let sidebar_width =
+            clamp_sidebar_width(self.sidebar_width, f32::from(window.viewport_size().width));
+        let islands = self.islands(
+            show_sidebar,
+            sidebar_width,
+            calendar_open,
+            quick_view_open,
+            calls_open,
+            manage_team_open,
+            cx,
+        );
         let shell = div()
             .id("app-shell")
             .key_context("AppShell")
-            .track_focus(&self.focus_handle);
+            .track_focus(&self.focus_handle)
+            .when(self.sidebar_resize.is_some(), |shell| {
+                shell.cursor_col_resize()
+            })
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                let Some(resize) = this.sidebar_resize else {
+                    return;
+                };
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.finish_sidebar_resize(cx);
+                    return;
+                }
+                let delta = f32::from(event.position.x) - resize.start_x;
+                let next = clamp_sidebar_width(
+                    resize.start_width + delta,
+                    f32::from(window.viewport_size().width),
+                )
+                .round();
+                if (next - this.sidebar_width).abs() >= 0.5 {
+                    this.sidebar_width = next;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.finish_sidebar_resize(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.finish_sidebar_resize(cx)),
+            );
         // Close (cmd-w) in the macOS Window menu takes the path of the close button:
         // into the tray when the setting says so, otherwise the app quits.
         #[cfg(target_os = "macos")]
@@ -1475,18 +1615,7 @@ impl Render for AppShell {
                     .size_full()
                     .child(title_bar)
                     .children(banner)
-                    .child(rising_in(
-                        self.islands(
-                            show_sidebar,
-                            calendar_open,
-                            quick_view_open,
-                            calls_open,
-                            manage_team_open,
-                            cx,
-                        ),
-                        &self.splash,
-                        cx,
-                    )),
+                    .child(rising_in(islands, &self.splash, cx)),
             )
             .children(splash)
             .children(self.email_prompt.clone())
