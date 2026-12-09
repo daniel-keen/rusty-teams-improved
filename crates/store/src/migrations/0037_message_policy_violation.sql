@@ -1,1 +1,3 @@
-ALTER TABLE messages ADD COLUMN policy_violation TEXT;
+-- Column additions handled idempotently in Rust (see migrations.rs) so databases
+-- upgraded from pre-rebase builds that already added messages.policy_violation at v34
+-- migrate cleanly and also receive agent_proposals.subject.

@@ -1967,3 +1967,24 @@ fn a_chat_without_a_last_message_keeps_the_time_of_its_last_real_activity() {
         Some(at(3))
     );
 }
+
+#[test]
+fn migration_to_v37_handles_existing_policy_violation_and_missing_proposal_subject() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("legacy-v34.sqlite3");
+    {
+        let store = Store::open(&path).unwrap();
+        drop(store);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE agent_proposals DROP COLUMN subject;
+                 ALTER TABLE chats DROP COLUMN picture_url;
+                 DROP TABLE calendar_events;
+                 PRAGMA user_version = 34",
+            )
+            .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), store::latest_version());
+}

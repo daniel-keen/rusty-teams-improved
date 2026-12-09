@@ -155,9 +155,31 @@ const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         script: include_str!("migrations/0037_message_policy_violation.sql"),
-        after: None,
+        after: Some(ensure_policy_violation_and_proposal_subject),
     },
 ];
+
+fn has_column(transaction: &Transaction<'_>, table: &str, column: &str) -> Result<bool> {
+    let mut statement = transaction.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn ensure_policy_violation_and_proposal_subject(transaction: &Transaction<'_>) -> Result<()> {
+    if !has_column(transaction, "messages", "policy_violation")? {
+        transaction.execute_batch("ALTER TABLE messages ADD COLUMN policy_violation TEXT;")?;
+    }
+    if !has_column(transaction, "agent_proposals", "subject")? {
+        transaction.execute_batch("ALTER TABLE agent_proposals ADD COLUMN subject TEXT;")?;
+    }
+    Ok(())
+}
 
 pub fn latest_version() -> i64 {
     MIGRATIONS.len() as i64
