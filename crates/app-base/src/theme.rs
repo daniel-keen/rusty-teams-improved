@@ -49,6 +49,56 @@ fn color_with_alpha(hex: u32) -> Hsla {
     rgba(hex).into()
 }
 
+/// Disables CoreGraphics font smoothing by default on macOS so Retina text renders crisp
+/// without stem dilation (while still honouring an explicit user `AppleFontSmoothing` default).
+/// Must run before GPUI initializes `MacTextSystem`, which caches `AppleFontSmoothing` once.
+#[cfg(target_os = "macos")]
+pub fn configure_platform_font_rendering() {
+    use std::ffi::{c_char, c_void};
+
+    use core_foundation::base::TCFType;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+
+    #[link(name = "Foundation", kind = "framework")]
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    let defaults_dict =
+        CFDictionary::from_CFType_pairs(&[(CFString::new("AppleFontSmoothing"), CFNumber::from(0i32))]);
+    // SAFETY: Standard Foundation NSUserDefaults registration-domain call using exact non-variadic
+    // `objc_msgSend` signatures; `CFDictionary` is toll-free bridged to `NSDictionary`.
+    unsafe {
+        let cls = objc_getClass(c"NSUserDefaults".as_ptr());
+        if cls.is_null() {
+            return;
+        }
+        let standard_sel = sel_registerName(c"standardUserDefaults".as_ptr());
+        let get_defaults: extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let user_defaults = get_defaults(cls, standard_sel);
+        if user_defaults.is_null() {
+            return;
+        }
+        let register_sel = sel_registerName(c"registerDefaults:".as_ptr());
+        let register_defaults: extern "C" fn(*mut c_void, *mut c_void, *const c_void) =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        register_defaults(
+            user_defaults,
+            register_sel,
+            defaults_dict.as_concrete_TypeRef().cast(),
+        );
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn configure_platform_font_rendering() {}
+
 pub fn load_fonts(cx: &mut App) {
     let fonts = FONT_FILES
         .iter()
@@ -482,5 +532,27 @@ mod tests {
         assert_eq!(shadow[1].offset.y, gpui_kit::px(8.));
         assert_eq!(shadow[1].blur_radius, gpui_kit::px(8.));
         assert_eq!(super::dialog_shadow()[1].blur_radius, gpui_kit::px(32.));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_font_rendering_registers_crisp_default_without_smoothing() {
+        use core_foundation::base::{CFType, TCFType};
+        use core_foundation::number::CFNumber;
+        use core_foundation::string::CFString;
+        use core_foundation_sys::preferences::{
+            CFPreferencesCopyAppValue, kCFPreferencesCurrentApplication,
+        };
+
+        super::configure_platform_font_rendering();
+        let key = CFString::new("AppleFontSmoothing");
+        let value = unsafe {
+            CFPreferencesCopyAppValue(key.as_concrete_TypeRef(), kCFPreferencesCurrentApplication)
+        };
+        assert!(!value.is_null());
+        let number = unsafe { CFType::wrap_under_create_rule(value) }
+            .downcast_into::<CFNumber>()
+            .expect("AppleFontSmoothing should be a CFNumber");
+        assert_eq!(number.to_i64(), Some(0));
     }
 }
