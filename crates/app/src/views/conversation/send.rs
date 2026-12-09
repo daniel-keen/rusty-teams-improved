@@ -3,6 +3,7 @@ use super::*;
 use super::super::composer::{EditPreview, Outgoing, ReplyPreview};
 use crate::app_state::Selection;
 use crate::notice::short_error;
+use crate::outbox::send_error_text;
 use crate::outbox::{
     Delivered, deliver, deliver_personal, new_outbox_id, outbox_record, outgoing_of,
     refresh_personal_conversation,
@@ -487,7 +488,7 @@ impl ConversationView {
                     };
                     match created {
                         Ok(chat_id) => chat_id,
-                        Err(error) => return (None, Some(short_error(&error))),
+                        Err(error) => return (None, Some(send_error_text(&error))),
                     }
                 }
             };
@@ -505,7 +506,7 @@ impl ConversationView {
                     .attach_link_preview(&chat_id, &record.message_id, preview)
                     .await;
             }
-            (Some(chat_id), sent.err().map(|error| short_error(&error)))
+            (Some(chat_id), sent.err().map(|error| send_error_text(&error)))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = receiver.await;
@@ -640,7 +641,7 @@ impl ConversationView {
             .iter()
             .flat_map(Row::messages)
             .filter(|message| {
-                message.own && !message.deleted && !message.key.starts_with(PENDING_KEY_PREFIX)
+                message.own && !message.deleted && !super::is_local_pending(message)
             })
             .max_by_key(|message| message.created_at)
             .map(|message| message.key.clone());
@@ -796,7 +797,7 @@ impl ConversationView {
         }
         let failure = match result {
             Ok(Ok(_)) => None,
-            Ok(Err(error)) => Some(short_error(&error)),
+            Ok(Err(error)) => Some(send_error_text(&error)),
             Err(error) => Some(short_error(&error)),
         };
         let store = self.app.read(cx).store.clone();

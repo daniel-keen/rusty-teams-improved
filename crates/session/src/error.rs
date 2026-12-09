@@ -27,10 +27,8 @@ pub enum Error {
 
 impl Error {
     pub fn api(status: u16, url: &str, body: Value) -> Self {
-        let message = match body.pointer("/error/message").and_then(Value::as_str) {
-            Some(text) => text.to_owned(),
-            None => body.to_string().chars().take(300).collect(),
-        };
+        let message = extract_api_message(&body)
+            .unwrap_or_else(|| body.to_string().chars().take(300).collect());
         Error::Api {
             status,
             url: url.to_owned(),
@@ -43,10 +41,63 @@ impl Error {
     pub fn refresh_refused(&self) -> bool {
         matches!(self, Error::NoFreshToken { detail, .. } if is_refusal(detail))
     }
+
+    /// Clean server-provided message when this is an `Error::Api` with a non-empty message.
+    pub fn api_message(&self) -> Option<&str> {
+        match self {
+            Error::Api { message, .. } => {
+                let trimmed = message.trim();
+                (!trimmed.is_empty()).then_some(trimmed)
+            }
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn is_refusal(reason: &str) -> bool {
     reason.contains("invalid_grant") || reason.contains("interaction_required")
+}
+
+fn extract_api_message(body: &Value) -> Option<String> {
+    let candidates = [
+        "/error/innerError/policyViolation/policyTip/generalText",
+        "/error/innererror/policyViolation/policyTip/generalText",
+        "/error/message",
+        "/message",
+    ];
+    for pointer in candidates {
+        let Some(raw) = body.pointer(pointer).and_then(Value::as_str) else {
+            continue;
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // chatsvc often encodes a JSON object inside `message`, e.g. `{"subCode":"...","details":"..."}`.
+        if trimmed.starts_with('{')
+            && let Ok(inner) = serde_json::from_str::<Value>(trimmed)
+        {
+            for inner_pointer in [
+                "/policyTip/generalText",
+                "/policyViolation/policyTip/generalText",
+                "/message",
+                "/details",
+                "/errorMessage",
+                "/subCode",
+            ] {
+                if let Some(detail) = inner
+                    .pointer(inner_pointer)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                {
+                    return Some(detail.to_owned());
+                }
+            }
+        }
+        return Some(trimmed.to_owned());
+    }
+    None
 }
 
 #[cfg(test)]
@@ -65,6 +116,52 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "HTTP 403: Forbidden (https://graph.microsoft.com/v1.0/me)"
+        );
+        assert_eq!(error.api_message(), Some("Forbidden"));
+    }
+
+    #[test]
+    fn api_error_prefers_policy_tip_and_unwraps_chatsvc_messages() {
+        let policy = Error::api(
+            400,
+            "https://graph.microsoft.com/v1.0/chats/c/messages",
+            json!({
+                "error": {
+                    "code": "PolicyViolation",
+                    "message": "Blocked",
+                    "innerError": {
+                        "policyViolation": {
+                            "policyTip": {
+                                "generalText": "This message was blocked because it contains a file type that is not permitted."
+                            }
+                        }
+                    }
+                }
+            }),
+        );
+        assert_eq!(
+            policy.api_message(),
+            Some("This message was blocked because it contains a file type that is not permitted.")
+        );
+
+        let chatsvc_plain = Error::api(
+            400,
+            "chatsvc",
+            json!({"errorCode": 400, "message": "Message blocked: file type not permitted."}),
+        );
+        assert_eq!(
+            chatsvc_plain.api_message(),
+            Some("Message blocked: file type not permitted.")
+        );
+
+        let chatsvc_nested = Error::api(
+            403,
+            "chatsvc",
+            json!({"errorCode": 209, "message": "{\"subCode\":\"FileTypeBlocked\",\"details\":\"File type .exe is not permitted\"}"}),
+        );
+        assert_eq!(
+            chatsvc_nested.api_message(),
+            Some("File type .exe is not permitted")
         );
     }
 

@@ -206,6 +206,7 @@ pub struct MessageRow {
     pub new_marker: bool,
     pub reply_root: Option<String>,
     pub delivery: Delivery,
+    pub policy_violation: Option<String>,
     pub own: bool,
     pub receipt: Receipt,
     pub receipt_label: Option<String>,
@@ -792,6 +793,7 @@ fn event_row(
         new_marker: false,
         reply_root: None,
         delivery: Delivery::Delivered,
+        policy_violation: None,
         receipt: Receipt::Hidden,
         receipt_label: None,
         own: author.own,
@@ -942,6 +944,7 @@ fn message_row_with(
         new_marker: false,
         reply_root: record.reply_to_id.clone(),
         delivery: Delivery::Delivered,
+        policy_violation: record.policy_violation.clone(),
         receipt: Receipt::Hidden,
         receipt_label: None,
         own,
@@ -1110,6 +1113,7 @@ fn shows_in_feed(record: &MessageRecord, event: Option<&CallEvent>) -> bool {
 fn is_blank_system_record(record: &MessageRecord) -> bool {
     record.sender_id.is_none()
         && record.call_event_json.is_none()
+        && record.policy_violation.is_none()
         && record.body_html.trim().is_empty()
         && record
             .subject
@@ -1311,6 +1315,7 @@ mod tests {
             subject: None,
             call_event_json: None,
             importance: Default::default(),
+            policy_violation: None,
         }
     }
 
@@ -1838,6 +1843,25 @@ mod tests {
         orphan.reply_root = Some("gone".into());
         place_local_rows(&mut rows, vec![orphan]);
         assert_eq!(keys(&rows), vec!["r1"]);
+    }
+
+    #[test]
+    fn blocked_empty_body_reply_stays_visible_in_feed_with_its_policy_reason() {
+        let root = record("r1", None, 8, 6);
+        let mut blocked_reply = record("x1", Some("r1"), 9, 6);
+        blocked_reply.sender_id = None;
+        blocked_reply.body_html = String::new();
+        blocked_reply.policy_violation = Some(
+            "This message was blocked because it contains a file type that is not permitted."
+                .into(),
+        );
+        let rows = thread_list_rows(&[root, blocked_reply], &context(), false);
+        let post = post_of(&rows[0]);
+        assert_eq!(post.replies.len(), 1);
+        assert_eq!(
+            post.replies[0].policy_violation.as_deref(),
+            Some("This message was blocked because it contains a file type that is not permitted.")
+        );
     }
 
     #[test]

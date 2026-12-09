@@ -252,7 +252,9 @@ fn bubble(
 ) -> Stateful<Div> {
     let corners = bubble_corners(own, row.series);
     let jumbo = row.jumbo.as_deref().filter(|_| {
-        !row.deleted && matches!(row.delivery, Delivery::Delivered | Delivery::Sending)
+        !row.deleted
+            && row.policy_violation.is_none()
+            && matches!(row.delivery, Delivery::Delivered | Delivery::Sending)
     });
     let mut element = div()
         .id(ElementId::Name(format!("bubble-{index}").into()))
@@ -282,7 +284,7 @@ fn bubble(
             .py(px(6.))
             .child(deleted_tombstone(index, extras.undo_delete));
     }
-    let failed = matches!(row.delivery, Delivery::Failed(_));
+    let failed = matches!(row.delivery, Delivery::Failed(_)) || row.policy_violation.is_some();
     let scheduled = matches!(row.delivery, Delivery::Scheduled(_));
     element = element
         .when(!scheduled && jumbo.is_none(), |bubble| {
@@ -329,7 +331,8 @@ fn bubble(
     let trailing_content = attachments.is_some()
         || row.meeting_link.is_some()
         || row.link_preview.is_some()
-        || !cards.is_empty();
+        || !cards.is_empty()
+        || row.policy_violation.is_some();
     let padded_blocks = if has_reactions || trailing_content || jumbo.is_some() {
         None
     } else {
@@ -367,6 +370,7 @@ fn bubble(
         )
     }));
     content = content.children(cards);
+    content = content.children(row.policy_violation.as_deref().map(policy_violation_banner));
     if has_reactions {
         let pills = reaction_pills(
             &row.reactions,
@@ -659,7 +663,24 @@ pub(super) fn has_text(row: &MessageRow) -> bool {
         || (row.images.is_empty()
             && row.local_images.is_empty()
             && row.files.is_empty()
-            && row.adaptive_cards.is_empty())
+            && row.adaptive_cards.is_empty()
+            && row.policy_violation.is_none())
+}
+
+pub(super) fn policy_violation_banner(reason: &str) -> Div {
+    h_flex()
+        .gap(px(6.))
+        .items_start()
+        .text_size(px(12.))
+        .line_height(relative(1.35))
+        .text_color(theme::red_soft())
+        .child(
+            div()
+                .pt(px(2.))
+                .flex_none()
+                .child(symbol("block", 12., theme::red_soft())),
+        )
+        .child(div().flex_1().min_w_0().child(reason.to_owned()))
 }
 
 fn delivery_link(
@@ -683,6 +704,7 @@ pub(super) fn delivery_note(
     row: &MessageRow,
     delivery: DeliveryActions,
     index: usize,
+    align_end: bool,
 ) -> Option<AnyElement> {
     let DeliveryActions {
         retry,
@@ -700,12 +722,32 @@ pub(super) fn delivery_note(
         Delivery::Delivered | Delivery::Sending | Delivery::Scheduled(ScheduledState::Waiting) => {
             None
         }
-        Delivery::Failed(_) => Some(
-            note("Failed to send.")
+        Delivery::Failed(reason) => {
+            let header = note("Failed to send.")
                 .child(delivery_link(index, "retry", "Retry", retry))
-                .child(delivery_link(index, "delete", "Delete", delete))
-                .into_any_element(),
-        ),
+                .child(delivery_link(index, "delete", "Delete", delete));
+            let reason = reason.trim();
+            if reason.is_empty() {
+                Some(header.into_any_element())
+            } else {
+                Some(
+                    v_flex()
+                        .gap(px(2.))
+                        .max_w_full()
+                        .when(align_end, |column| column.items_end())
+                        .child(header)
+                        .child(
+                            div()
+                                .max_w_full()
+                                .text_size(px(11.))
+                                .line_height(relative(1.35))
+                                .text_color(theme::red_soft())
+                                .child(reason.to_owned()),
+                        )
+                        .into_any_element(),
+                )
+            }
+        }
         Delivery::Scheduled(ScheduledState::DeliveryFailed) => Some(
             note("Couldn't send at the scheduled time.")
                 .child(delivery_link(index, "send-now", "Send now", send_now))
@@ -763,7 +805,7 @@ fn others_row(
     column = column.children(agent_chip(agent_run));
     column = column.children(reaction_proposal.map(|pill| reaction_pill(pill, &row.key)));
     column = column.children(translation_line(row, index, translation.as_ref()));
-    if let Some(note) = delivery_note(row, delivery, index) {
+    if let Some(note) = delivery_note(row, delivery, index, false) {
         column = column.child(note);
     }
     let lead = if let Some(bot) = bot.filter(|_| first) {
@@ -815,20 +857,21 @@ fn own_row(
     let translation = extras.translation.take();
     let agent_run = extras.agent_run.take();
     let reaction_proposal = extras.reaction_proposal.take();
+    let max_width = bubble_max_width(&extras.timeline, 0., extras.compact);
     let mut column = v_flex().w_full().items_end().gap(px(2.));
     column = column.child(
         h_flex().w_full().justify_end().child(
             div()
                 .min_w_0()
-                .max_w(bubble_max_width(&extras.timeline, 0., extras.compact))
+                .max_w(max_width)
                 .child(bubble(row, index, true, directory, extras, cx)),
         ),
     );
     column = column.children(agent_chip(agent_run));
     column = column.children(reaction_proposal.map(|pill| reaction_pill(pill, &row.key)));
     column = column.children(translation_line(row, index, translation.as_ref()));
-    if let Some(note) = delivery_note(row, delivery, index) {
-        column = column.child(note);
+    if let Some(note) = delivery_note(row, delivery, index, true) {
+        column = column.child(div().min_w_0().max_w(max_width).child(note));
     }
     column
 }

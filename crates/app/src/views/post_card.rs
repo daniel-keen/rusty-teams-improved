@@ -13,6 +13,7 @@ use super::link_preview::{link_preview_card, meeting_join_chip};
 use super::message_actions::{add_reaction_pill, message_toolbar};
 use super::message_row::{
     BODY_SIZE, RowActions, deleted_tombstone, delivery_note, forwarded_header, has_text,
+    policy_violation_banner,
 };
 use super::profile_card::opens_profile;
 use super::reaction_pills::{PILL_HEIGHT, reaction_pills};
@@ -157,6 +158,7 @@ fn message_content(
         &row.key,
         cx,
     ));
+    content = content.children(row.policy_violation.as_deref().map(policy_violation_banner));
     if !row.reactions.is_empty() {
         content = content.child(
             h_flex()
@@ -286,7 +288,9 @@ fn message_block(
         context_menu,
         ..
     } = actions;
-    let note = delivery_note(row, delivery, index);
+    let note = delivery_note(row, delivery, index, false);
+    let failed_or_blocked =
+        matches!(row.delivery, Delivery::Failed(_)) || row.policy_violation.is_some();
     let translation = translation_line(row, index, translation_actions.as_ref());
     let subject = row
         .subject
@@ -368,6 +372,9 @@ fn message_block(
         .p(px(CARD_PADDING))
         .when(role == Role::Reply, |block| {
             block.bg(theme::reply_surface())
+        })
+        .when(failed_or_blocked, |block| {
+            block.border_l_2().border_color(theme::red())
         })
         .when(highlighted, |block| block.bg(theme::accent().opacity(0.2)))
         .when_some(hovered, |block, hovered| {

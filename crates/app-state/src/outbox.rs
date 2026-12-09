@@ -11,11 +11,31 @@ use uuid::Uuid;
 
 use crate::app_state::{AppEvent, AppState};
 use crate::backend::Engine;
-use crate::notice::short_error;
 use crate::outgoing::Outgoing;
 use crate::personal_sync::my_display_name;
 use crate::runtime;
 use crate::stored_outgoing::{decode, encode};
+
+const MAX_SEND_ERROR_CHARS: usize = 280;
+
+/// Human-readable reason for a failed message or attachment send.
+pub fn send_error_text(error: &teams_core::Error) -> String {
+    let raw = match error {
+        teams_core::Error::Graph(graph::Error::Session(session)) => session
+            .api_message()
+            .map(str::to_owned)
+            .unwrap_or_else(|| session.to_string()),
+        teams_core::Error::Graph(graph::Error::Upload(detail)) => detail.clone(),
+        other => other.to_string(),
+    };
+    let trimmed = raw.trim();
+    if trimmed.chars().count() <= MAX_SEND_ERROR_CHARS {
+        trimmed.to_owned()
+    } else {
+        let kept: String = trimmed.chars().take(MAX_SEND_ERROR_CHARS).collect();
+        format!("{}...", kept.trim_end())
+    }
+}
 
 const RETRY_BACKOFF: [Duration; 3] = [
     Duration::from_secs(2),
@@ -238,8 +258,8 @@ async fn resend(
         }
         match attempt(engine, record, outgoing).await {
             Ok(_) => return Ok(()),
-            Err(error) if is_permanent(&error) => return Err(short_error(&error)),
-            Err(error) => failure = short_error(&error),
+            Err(error) if is_permanent(&error) => return Err(send_error_text(&error)),
+            Err(error) => failure = send_error_text(&error),
         }
     }
     Err(failure)
@@ -449,8 +469,8 @@ async fn personal_resend(
         }
         match personal_attempt(messages, store, record, outgoing, display_name).await {
             Ok(_) => return Ok(()),
-            Err(error) if is_permanent(&error) => return Err(short_error(&error)),
-            Err(error) => failure = short_error(&error),
+            Err(error) if is_permanent(&error) => return Err(send_error_text(&error)),
+            Err(error) => failure = send_error_text(&error),
         }
     }
     Err(failure)
@@ -630,5 +650,30 @@ mod tests {
         assert!(!is_permanent(&teams_core::Error::Graph(
             graph::Error::Download("x".into())
         )));
+    }
+
+    #[test]
+    fn send_error_text_extracts_clean_server_reason() {
+        let blocked = teams_core::Error::Graph(graph::Error::Session(session::Error::api(
+            400,
+            "https://graph.microsoft.com/v1.0/teams/t/channels/c/messages/m/replies",
+            serde_json::json!({
+                "error": {
+                    "code": "PolicyViolation",
+                    "message": "Blocked",
+                    "innerError": {
+                        "policyViolation": {
+                            "policyTip": {
+                                "generalText": "This message was blocked because it contains a file type that is not permitted."
+                            }
+                        }
+                    }
+                }
+            }),
+        )));
+        assert_eq!(
+            send_error_text(&blocked),
+            "This message was blocked because it contains a file type that is not permitted."
+        );
     }
 }

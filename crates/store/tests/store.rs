@@ -147,7 +147,26 @@ fn message(conversation_id: &str, message_id: &str, minute: u32) -> MessageRecor
         subject: None,
         call_event_json: None,
         importance: MessageImportance::Normal,
+        policy_violation: None,
     }
+}
+
+#[test]
+fn policy_violation_round_trips_in_store() {
+    let store = Store::open_in_memory().unwrap();
+    let blocked = MessageRecord {
+        policy_violation: Some(
+            "This message was blocked because it contains a file type that is not permitted."
+                .to_owned(),
+        ),
+        ..message("c", "blocked-1", 5)
+    };
+    store.upsert_messages(&[blocked]).unwrap();
+    let loaded = store.messages("c", None, 10).unwrap();
+    assert_eq!(
+        loaded[0].policy_violation.as_deref(),
+        Some("This message was blocked because it contains a file type that is not permitted.")
+    );
 }
 
 #[test]
@@ -773,6 +792,7 @@ fn migration_to_v13_clears_channel_delta_links_only() {
                  ALTER TABLE messages DROP COLUMN subject;
                  ALTER TABLE messages DROP COLUMN call_event_json;
                  ALTER TABLE messages DROP COLUMN importance;
+                 ALTER TABLE messages DROP COLUMN policy_violation;
                  ALTER TABLE folders DROP COLUMN expanded;
                  DROP TABLE channel_tabs;
                  DROP TABLE agent_reaction_proposals; DROP TABLE agent_proposals;
@@ -1088,6 +1108,7 @@ fn migration_indexes_rows_that_predate_search() {
                  ALTER TABLE messages DROP COLUMN subject;
                  ALTER TABLE messages DROP COLUMN call_event_json;
                  ALTER TABLE messages DROP COLUMN importance;
+                 ALTER TABLE messages DROP COLUMN policy_violation;
                  ALTER TABLE chats DROP COLUMN muted;
                  ALTER TABLE folders DROP COLUMN expanded;
                  ALTER TABLE channels DROP COLUMN read_until;
@@ -1660,7 +1681,7 @@ fn migration_to_v20_adds_the_call_event_column() {
         Connection::open(&path)
             .unwrap()
             .execute_batch(
-                "ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; ALTER TABLE messages DROP COLUMN call_event_json; ALTER TABLE messages DROP COLUMN importance; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 19",
+                "ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; ALTER TABLE messages DROP COLUMN call_event_json; ALTER TABLE messages DROP COLUMN importance; ALTER TABLE messages DROP COLUMN policy_violation; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 19",
             )
             .unwrap();
     }
@@ -1711,7 +1732,7 @@ fn migration_to_v21_refetches_chats_and_channels_for_recordings() {
         drop(store);
         Connection::open(&path)
             .unwrap()
-            .execute_batch("ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; ALTER TABLE messages DROP COLUMN importance; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 20")
+            .execute_batch("ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; ALTER TABLE messages DROP COLUMN importance; ALTER TABLE messages DROP COLUMN policy_violation; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 20")
             .unwrap();
     }
     let store = Store::open(&path).unwrap();
@@ -1741,7 +1762,7 @@ fn migration_to_v22_adds_read_horizons_that_survive_a_reopen() {
         drop(store);
         Connection::open(&path)
             .unwrap()
-            .execute_batch("ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; DROP TABLE read_horizons; ALTER TABLE messages DROP COLUMN importance; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 21")
+            .execute_batch("ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; DROP TABLE read_horizons; ALTER TABLE messages DROP COLUMN importance; ALTER TABLE messages DROP COLUMN policy_violation; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 21")
             .unwrap();
     }
     let store = Store::open(&path).unwrap();
@@ -1830,7 +1851,7 @@ fn migration_to_v25_drops_copies_stored_under_a_float_id() {
         drop(store);
         Connection::open(&path)
             .unwrap()
-            .execute_batch("ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 24")
+            .execute_batch("ALTER TABLE team_layout DROP COLUMN owner; ALTER TABLE team_layout DROP COLUMN add_channel; ALTER TABLE team_layout DROP COLUMN add_private_channel; ALTER TABLE team_layout DROP COLUMN edit_channel; ALTER TABLE team_layout DROP COLUMN delete_channel; ALTER TABLE channel_layout DROP COLUMN substrate_group_id; ALTER TABLE channels DROP COLUMN read_until; ALTER TABLE messages DROP COLUMN policy_violation; ALTER TABLE chats DROP COLUMN preview_at; ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 24")
             .unwrap();
     }
     let store = Store::open(&path).unwrap();
@@ -1891,7 +1912,7 @@ fn migration_to_v29_names_departed_people_from_their_messages() {
                  DELETE FROM chat_members;
                  INSERT INTO chat_members VALUES ('c', 0, 'user-me', 'Me'), ('c', 1, 'user-ada', '?');
                  INSERT INTO chat_members VALUES ('gone', 0, 'user-me', 'Me'), ('gone', 1, 'user-zed', '?');
-                 ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; PRAGMA user_version = 28",
+                 ALTER TABLE chats DROP COLUMN picture_url; ALTER TABLE agent_proposals DROP COLUMN subject; ALTER TABLE messages DROP COLUMN policy_violation; PRAGMA user_version = 28",
             )
             .unwrap();
     }

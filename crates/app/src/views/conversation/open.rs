@@ -910,7 +910,7 @@ impl ConversationView {
             .borrow()
             .iter()
             .flat_map(Row::messages)
-            .filter(|message| !message.key.starts_with(PENDING_KEY_PREFIX))
+            .filter(|message| !super::is_local_pending(message))
             .map(|message| message.created_at)
             .max();
         let current = self.current.as_mut().expect("checked above");

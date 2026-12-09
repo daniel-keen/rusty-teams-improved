@@ -7,7 +7,7 @@ use mcp::ReactionProposal;
 use teams_core::{AnnouncementBanner, FileCard, ImageRef, LinkPreview};
 
 use super::forward_select::SelectionSnapshot;
-use super::{ConversationView, HoverSlot, PENDING_KEY_PREFIX};
+use super::{ConversationView, HoverSlot, is_local_pending};
 use crate::agent_api::agent_label;
 use crate::agents::AgentRun;
 use crate::app_state::AppState;
@@ -194,7 +194,7 @@ impl RenderEnv {
         });
         self.request_missing_media(message, cx);
         let is_real = !self.drafting
-            && !message.key.starts_with(PENDING_KEY_PREFIX)
+            && !is_local_pending(message)
             && scheduled.is_none()
             && message.call.is_none();
         let hovered = is_real.then(|| {
@@ -538,7 +538,7 @@ impl RenderEnv {
         self.request_author_presence(&post.root, cx);
         let root_key = post.root.key.clone();
         let is_local =
-            root_key.starts_with(PENDING_KEY_PREFIX) || root_key.starts_with(SCHEDULED_KEY_PREFIX);
+            is_local_pending(&post.root) || root_key.starts_with(SCHEDULED_KEY_PREFIX);
         let open_thread = Some(
             self.open_by_root(root_key.clone(), |this, root_key, window, cx| {
                 this.open_thread(root_key, window, cx)

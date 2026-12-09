@@ -290,6 +290,7 @@ mod tests {
             subject: None,
             call_event_json: None,
             importance: Default::default(),
+            policy_violation: None,
         }
     }
 

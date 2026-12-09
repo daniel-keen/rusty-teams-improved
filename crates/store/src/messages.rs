@@ -10,7 +10,7 @@ use crate::store::Store;
 use crate::time::{from_millis, optional_from_millis, optional_to_millis, to_millis};
 
 const MESSAGE_COLUMNS: &str = "conversation_id, message_id, reply_to_id, sender_id, sender_name, created_at, \
-     edited_at, deleted, body_html, attachments_json, reactions_json, mentions_json, sender_application_id, links_json, subject, call_event_json, importance";
+     edited_at, deleted, body_html, attachments_json, reactions_json, mentions_json, sender_application_id, links_json, subject, call_event_json, importance, policy_violation";
 
 impl Store {
     pub fn upsert_messages(&self, messages: &[MessageRecord]) -> Result<()> {
@@ -19,7 +19,7 @@ impl Store {
         {
             let mut upsert = transaction.prepare_cached(&format!(
                 "INSERT INTO messages ({MESSAGE_COLUMNS})
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
                  ON CONFLICT (conversation_id, message_id) DO UPDATE SET
                     reply_to_id = excluded.reply_to_id, sender_id = excluded.sender_id,
                     sender_name = excluded.sender_name, created_at = excluded.created_at,
@@ -30,6 +30,7 @@ impl Store {
                     subject = COALESCE(excluded.subject, messages.subject),
                     importance = COALESCE(excluded.importance, messages.importance),
                     call_event_json = excluded.call_event_json,
+                    policy_violation = excluded.policy_violation,
                     links_json = CASE WHEN excluded.links_json IN ('', '[]')
                         THEN messages.links_json ELSE excluded.links_json END"
             ))?;
@@ -52,6 +53,7 @@ impl Store {
                     message.subject,
                     message.call_event_json,
                     message.importance.stored(),
+                    message.policy_violation,
                 ])?;
                 index_message(&transaction, message)?;
             }
@@ -475,5 +477,6 @@ fn message_from_row(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
         subject: row.get(14)?,
         call_event_json: row.get(15)?,
         importance: MessageImportance::from_stored(row.get::<_, Option<String>>(16)?.as_deref()),
+        policy_violation: row.get(17)?,
     })
 }

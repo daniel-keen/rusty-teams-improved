@@ -199,6 +199,10 @@ pub fn message_record(conversation_id: &str, message: &Message) -> Option<Messag
             .importance
             .as_deref()
             .map_or(MessageImportance::Normal, MessageImportance::from_graph),
+        policy_violation: message
+            .policy_violation
+            .as_ref()
+            .and_then(graph::PolicyViolation::display_text),
     })
 }
 
@@ -683,5 +687,33 @@ mod tests {
         ] {
             assert!(!mentions_of(mentioned)[0].group);
         }
+    }
+
+    #[test]
+    fn policy_violation_maps_into_message_record_and_preview() {
+        let message: Message = serde_json::from_value(json!({
+            "id": "reply-1",
+            "replyToId": "root-1",
+            "messageType": "message",
+            "createdDateTime": "2026-10-06T09:00:00Z",
+            "body": {"contentType": "html", "content": ""},
+            "policyViolation": {
+                "dlpAction": "blockAccess",
+                "policyTip": {
+                    "generalText": "This message was blocked because it contains a file type that is not permitted."
+                }
+            }
+        }))
+        .unwrap();
+        let record = message_record("c", &message).unwrap();
+        assert_eq!(
+            record.policy_violation.as_deref(),
+            Some("This message was blocked because it contains a file type that is not permitted.")
+        );
+        let preview = OwnedPreview::from_record(&record);
+        assert_eq!(
+            preview.text.as_deref(),
+            Some("This message was blocked because it contains a file type that is not permitted.")
+        );
     }
 }

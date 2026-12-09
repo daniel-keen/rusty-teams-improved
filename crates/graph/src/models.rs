@@ -136,6 +136,56 @@ pub struct Mention {
     pub mentioned: Option<Sender>,
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyTip {
+    pub general_text: Option<String>,
+    pub compliance_url: Option<String>,
+    #[serde(default)]
+    pub matched_condition_descriptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyViolation {
+    pub dlp_action: Option<String>,
+    pub justification_text: Option<String>,
+    pub user_action: Option<String>,
+    pub verdict_details: Option<String>,
+    pub policy_tip: Option<PolicyTip>,
+}
+
+impl PolicyViolation {
+    /// Human-readable reason Teams gives for a blocked or policy-flagged message.
+    pub fn display_text(&self) -> Option<String> {
+        if let Some(tip) = &self.policy_tip {
+            if let Some(text) = tip
+                .general_text
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                return Some(text.to_owned());
+            }
+            let matched: Vec<&str> = tip
+                .matched_condition_descriptions
+                .iter()
+                .map(String::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .collect();
+            if !matched.is_empty() {
+                return Some(matched.join("; "));
+            }
+        }
+        let blocked = self.dlp_action.as_deref().is_some_and(|action| {
+            action.eq_ignore_ascii_case("blockAccess")
+                || action.eq_ignore_ascii_case("blockAccessExternal")
+        });
+        blocked.then(|| "This message was blocked.".to_owned())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
@@ -152,6 +202,8 @@ pub struct Message {
     pub from: Option<Sender>,
     pub body: Option<Body>,
     pub event_detail: Option<serde_json::Value>,
+    #[serde(default)]
+    pub policy_violation: Option<PolicyViolation>,
     #[serde(default)]
     pub attachments: Vec<Attachment>,
     #[serde(default)]
@@ -301,4 +353,55 @@ pub struct Presence {
     pub user_id: String,
     pub availability: String,
     pub activity: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn policy_violation_prefers_policy_tip_and_falls_back_to_block_notice() {
+        let with_tip: PolicyViolation = serde_json::from_value(json!({
+            "dlpAction": "blockAccess",
+            "policyTip": {
+                "generalText": "This message was blocked because it contains a file type that is not permitted.",
+                "matchedConditionDescriptions": ["Restricted File Extension"]
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            with_tip.display_text().as_deref(),
+            Some("This message was blocked because it contains a file type that is not permitted.")
+        );
+
+        let with_conditions: PolicyViolation = serde_json::from_value(json!({
+            "dlpAction": "blockAccess",
+            "policyTip": {
+                "generalText": "   ",
+                "matchedConditionDescriptions": ["Weaponizable File Type"]
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            with_conditions.display_text().as_deref(),
+            Some("Weaponizable File Type")
+        );
+
+        let blocked_only: PolicyViolation = serde_json::from_value(json!({
+            "dlpAction": "blockAccess"
+        }))
+        .unwrap();
+        assert_eq!(
+            blocked_only.display_text().as_deref(),
+            Some("This message was blocked.")
+        );
+
+        let benign: PolicyViolation = serde_json::from_value(json!({
+            "dlpAction": "none"
+        }))
+        .unwrap();
+        assert_eq!(benign.display_text(), None);
+    }
 }

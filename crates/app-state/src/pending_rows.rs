@@ -90,6 +90,7 @@ pub fn pending_row(
         new_marker: false,
         reply_root: None,
         delivery,
+        policy_violation: None,
         receipt: Receipt::Hidden,
         receipt_label: None,
         own: true,

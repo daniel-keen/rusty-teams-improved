@@ -123,6 +123,11 @@ const CHANNEL_OPEN_LIMIT: usize = 300;
 const GROWTH_HEADROOM: usize = 20;
 const META_USER_ID: &str = "me_user_id";
 const PENDING_KEY_PREFIX: &str = "pending-";
+
+pub(super) fn is_local_pending(message: &MessageRow) -> bool {
+    message.key.starts_with(PENDING_KEY_PREFIX)
+        || matches!(message.delivery, Delivery::Sending | Delivery::Failed(_))
+}
 const DEMO_DOWNLOAD_STEPS: u8 = 10;
 const DEMO_DOWNLOAD_STEP: Duration = Duration::from_millis(100);
 const JUMP_SCAN_LIMIT: usize = 5000;

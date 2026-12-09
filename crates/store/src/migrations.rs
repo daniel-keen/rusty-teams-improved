@@ -153,6 +153,10 @@ const MIGRATIONS: &[Migration] = &[
         script: include_str!("migrations/0036_calendar_events.sql"),
         after: None,
     },
+    Migration {
+        script: include_str!("migrations/0037_message_policy_violation.sql"),
+        after: None,
+    },
 ];
 
 pub fn latest_version() -> i64 {

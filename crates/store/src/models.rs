@@ -118,6 +118,7 @@ pub struct MessageRecord {
     pub subject: Option<String>,
     pub call_event_json: Option<String>,
     pub importance: MessageImportance,
+    pub policy_violation: Option<String>,
 }
 
 /// Graph `chatMessage.importance`; chatsvc keeps the same value in the message property `importance`.

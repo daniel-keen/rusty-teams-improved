@@ -309,7 +309,7 @@ impl Composer {
     }
     pub(super) fn start_upload(&mut self, job: UploadJob, cx: &mut Context<Self>) {
         let Some(conversation_id) = self.conversation_id.clone().filter(|id| !id.is_empty()) else {
-            self.tray.finish_upload(job.id, UploadResult::Failed);
+            self.tray.finish_upload(job.id, UploadResult::Failed(None));
             return;
         };
         let state = self.app.read(cx);
@@ -319,7 +319,7 @@ impl Composer {
             return;
         }
         let Some(engine) = engine else {
-            self.tray.finish_upload(job.id, UploadResult::Failed);
+            self.tray.finish_upload(job.id, UploadResult::Failed(None));
             return;
         };
         let id = job.id;
@@ -350,14 +350,16 @@ impl Composer {
                                 app_base::diagnostics::record(format!(
                                     "attachments: upload failed: {error}"
                                 ));
-                                return UploadResult::Failed;
+                                return UploadResult::Failed(Some(
+                                    crate::outbox::send_error_text(&error),
+                                ));
                             }
                         }
                     }
                     JobKind::Share(uploaded) => uploaded,
                 };
                 let Some(reference) = uploaded.reference() else {
-                    return UploadResult::Failed;
+                    return UploadResult::Failed(None);
                 };
                 let end = match engine.share_attachment(&conversation_id, &uploaded).await {
                     Ok(link) => super::super::attachment_tray::ShareEnd::Linked(link),
@@ -371,7 +373,9 @@ impl Composer {
                         ) {
                             super::super::attachment_tray::ShareEnd::Denied
                         } else {
-                            super::super::attachment_tray::ShareEnd::Failed
+                            super::super::attachment_tray::ShareEnd::Failed(Some(
+                                crate::outbox::send_error_text(&error),
+                            ))
                         }
                     }
                 };
@@ -410,7 +414,7 @@ impl Composer {
                 cx.background_executor().timer(DEMO_UPLOAD_STEP).await;
                 if fails && step == DEMO_FAILURE_STEP {
                     this.update(cx, |this, cx| {
-                        this.finish_upload_in_demo(id, UploadResult::Failed, cx)
+                        this.finish_upload_in_demo(id, UploadResult::Failed(None), cx)
                     })
                     .ok();
                     return;

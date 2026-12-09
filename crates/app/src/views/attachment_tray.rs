@@ -99,15 +99,15 @@ pub enum UploadResult {
     /// Sent without access for the chat members, like Teams does for a guest's file that the
     /// home tenant may not share outside.
     NotShared(DoneFile),
-    ShareFailed(UploadedFile),
-    Failed,
+    ShareFailed(UploadedFile, Option<String>),
+    Failed(Option<String>),
 }
 
 /// How a share ended, separate from the Graph error so the tray can be tested without a session.
 pub(crate) enum ShareEnd {
     Linked(Option<String>),
     Denied,
-    Failed,
+    Failed(Option<String>),
 }
 
 pub(crate) fn result_of_share(
@@ -129,7 +129,7 @@ pub(crate) fn result_of_share(
             reference,
             uploaded: Some(uploaded),
         }),
-        ShareEnd::Failed => UploadResult::ShareFailed(uploaded),
+        ShareEnd::Failed(reason) => UploadResult::ShareFailed(uploaded, reason),
     }
 }
 
@@ -422,24 +422,33 @@ impl AttachmentTray {
 
     /// Returns the uploaded file of a result whose item is gone, so the caller can delete it.
     pub fn finish_upload(&mut self, id: u64, result: UploadResult) -> Option<UploadedFile> {
-        if !self.items.iter().any(|item| item.id == id) {
+        let Some(position) = self.items.iter().position(|item| item.id == id) else {
             return match result {
                 UploadResult::Done(done) | UploadResult::NotShared(done) => done.uploaded,
-                UploadResult::ShareFailed(uploaded) => Some(uploaded),
-                UploadResult::Failed => None,
+                UploadResult::ShareFailed(uploaded, _) => Some(uploaded),
+                UploadResult::Failed(_) => None,
             };
-        }
-        let not_shared = matches!(result, UploadResult::NotShared(_));
-        if let Some(ItemKind::File { upload, .. }) = self.kind_of_mut(id)
+        };
+        let name = self.items[position].name.clone();
+        let notice = match &result {
+            UploadResult::NotShared(_) => Some(NOT_SHARED_NOTICE.to_owned()),
+            UploadResult::Failed(Some(reason)) | UploadResult::ShareFailed(_, Some(reason))
+                if !reason.trim().is_empty() =>
+            {
+                Some(format!("{name}: {}", reason.trim()))
+            }
+            _ => None,
+        };
+        if let ItemKind::File { upload, .. } = &mut self.items[position].kind
             && matches!(upload, UploadState::Uploading(_) | UploadState::Sharing(_))
         {
             *upload = match result {
                 UploadResult::Done(done) | UploadResult::NotShared(done) => UploadState::Done(done),
-                UploadResult::ShareFailed(uploaded) => UploadState::ShareFailed(uploaded),
-                UploadResult::Failed => UploadState::Failed,
+                UploadResult::ShareFailed(uploaded, _) => UploadState::ShareFailed(uploaded),
+                UploadResult::Failed(_) => UploadState::Failed,
             };
-            if not_shared {
-                self.notice = Some(NOT_SHARED_NOTICE.to_owned());
+            if let Some(notice) = notice {
+                self.notice = Some(notice);
             }
         }
         None
@@ -1151,7 +1160,7 @@ mod tests {
     fn a_failed_share_retries_only_the_share_and_keeps_the_upload() {
         let (mut tray, id) = tray_with_file();
         let uploaded = sample_upload();
-        tray.finish_upload(id, UploadResult::ShareFailed(uploaded.clone()));
+        tray.finish_upload(id, UploadResult::ShareFailed(uploaded.clone(), None));
         let state = chip_state(&tray.items()[0]);
         assert_eq!(state.subtitle, "Sharing failed.");
         assert!(state.failed);
@@ -1160,9 +1169,9 @@ mod tests {
         assert!(matches!(job.kind, JobKind::Share(ref file) if *file == uploaded));
         assert_eq!(tray.clear(), vec![uploaded.clone()]);
         let (mut tray, id) = tray_with_file();
-        tray.finish_upload(id, UploadResult::ShareFailed(uploaded.clone()));
+        tray.finish_upload(id, UploadResult::ShareFailed(uploaded.clone(), None));
         tray.retry(id);
-        tray.finish_upload(id, UploadResult::ShareFailed(uploaded.clone()));
+        tray.finish_upload(id, UploadResult::ShareFailed(uploaded.clone(), None));
         assert_eq!(tray.remove(id), Some(uploaded));
     }
 
@@ -1178,7 +1187,7 @@ mod tests {
 
         let (mut tray, id) = tray_with_file();
         tray.mark_uploaded(id, sample_upload());
-        tray.finish_upload(id, UploadResult::ShareFailed(sample_upload()));
+        tray.finish_upload(id, UploadResult::ShareFailed(sample_upload(), None));
         assert!(chip_state(&tray.items()[0]).failed);
         assert_eq!(tray.keep_images_only(), vec![sample_upload()]);
     }
@@ -1197,10 +1206,10 @@ mod tests {
         });
         assert_eq!(tray.finish_upload(id, done), Some(sample_upload()));
         assert_eq!(
-            tray.finish_upload(id, UploadResult::ShareFailed(sample_upload())),
+            tray.finish_upload(id, UploadResult::ShareFailed(sample_upload(), None)),
             Some(sample_upload())
         );
-        assert_eq!(tray.finish_upload(id, UploadResult::Failed), None);
+        assert_eq!(tray.finish_upload(id, UploadResult::Failed(None)), None);
     }
 
     #[test]
@@ -1348,7 +1357,7 @@ mod tests {
         let (mut tray, id) = tray_with_file();
         tray.finish_upload(id, done("plan.pdf"));
         tray.set_progress(id, 10);
-        tray.finish_upload(id, UploadResult::Failed);
+        tray.finish_upload(id, UploadResult::Failed(None));
         assert!(!tray.blocks_send());
     }
 
@@ -1358,8 +1367,8 @@ mod tests {
         let reference = reference("plan.pdf");
         let denied = result_of_share(uploaded.clone(), reference.clone(), ShareEnd::Denied);
         assert!(matches!(denied, UploadResult::NotShared(_)));
-        let failed = result_of_share(uploaded.clone(), reference.clone(), ShareEnd::Failed);
-        assert!(matches!(failed, UploadResult::ShareFailed(_)));
+        let failed = result_of_share(uploaded.clone(), reference.clone(), ShareEnd::Failed(None));
+        assert!(matches!(failed, UploadResult::ShareFailed(_, None)));
         let UploadResult::Done(done) = result_of_share(
             uploaded,
             reference,
@@ -1385,11 +1394,15 @@ mod tests {
     #[test]
     fn a_failed_upload_blocks_sending_until_it_is_retried_or_removed() {
         let (mut tray, id) = tray_with_file();
-        tray.finish_upload(id, UploadResult::Failed);
+        tray.finish_upload(
+            id,
+            UploadResult::Failed(Some("File type is not permitted.".to_owned())),
+        );
         let state = chip_state(&tray.items()[0]);
         assert_eq!(state.subtitle, "Upload failed.");
         assert_eq!(state.tone, Tone::Danger);
         assert!(state.failed);
+        assert_eq!(tray.notice(), Some("plan.pdf: File type is not permitted."));
         assert!(tray.blocks_send());
         assert!(tray.outgoing_files().is_empty());
 
@@ -1398,7 +1411,7 @@ mod tests {
         assert_eq!(chip_state(&tray.items()[0]).subtitle, "Uploading 0 %");
         assert!(tray.retry(id).is_none());
 
-        tray.finish_upload(id, UploadResult::Failed);
+        tray.finish_upload(id, UploadResult::Failed(None));
         tray.remove(id);
         assert!(!tray.blocks_send());
     }
