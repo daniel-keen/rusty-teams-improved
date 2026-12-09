@@ -85,11 +85,14 @@ pub(crate) fn scale_pieces(
         }),
     };
     for (span, font_override) in &font_overrides[first..] {
-        if span.start >= range.end {
+        if span.start >= range.end || offset >= range.end {
             break;
         }
-        let start = span.start.max(range.start);
+        let start = span.start.max(offset);
         let end = span.end.min(range.end);
+        if start >= end {
+            continue;
+        }
         if offset < start {
             push(offset..start, 1., 0.);
         }
@@ -231,6 +234,11 @@ mod tests {
                 piece(6..8, 1., 0.),
                 piece(8..10, 0.5, 0.35),
             ]
+        );
+        let overlapping = [(0..10, scaled(2., 0.)), (0..10, scaled(0.5, 0.35))];
+        assert_eq!(
+            scale_pieces(0..1, &overlapping).unwrap().as_slice(),
+            [piece(0..1, 2., 0.)]
         );
     }
 

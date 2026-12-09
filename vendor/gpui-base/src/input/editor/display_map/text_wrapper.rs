@@ -139,11 +139,14 @@ pub(crate) fn split_run_by_font_overrides(
     let mut runs = SmallVec::new();
     let mut offset = range.start;
     for (span, font_override) in &font_overrides[first..] {
-        if span.start >= range.end {
+        if span.start >= range.end || offset >= range.end {
             break;
         }
-        let start = span.start.max(range.start);
+        let start = span.start.max(offset);
         let end = span.end.min(range.end);
+        if start >= end {
+            continue;
+        }
         if offset < start {
             runs.push(TextRun {
                 len: start - offset,
@@ -796,14 +799,18 @@ impl TextWrapper {
         if self.font_overrides.is_empty() {
             return;
         }
-        self.font_overrides = self
-            .font_overrides
-            .iter()
-            .filter_map(|(span, font_override)| {
-                let span = crate::input::decorations::adjust_range_for_edit(span, range, new_len);
-                (!span.is_empty()).then(|| (span, font_override.clone()))
-            })
-            .collect();
+        let mut adjusted: Vec<(Range<usize>, FontOverride)> =
+            Vec::with_capacity(self.font_overrides.len());
+        let mut last_end = 0;
+        for (span, font_override) in self.font_overrides.iter() {
+            let mut span = crate::input::decorations::adjust_range_for_edit(span, range, new_len);
+            span.start = span.start.max(last_end);
+            if span.start < span.end {
+                last_end = span.end;
+                adjusted.push((span, font_override.clone()));
+            }
+        }
+        self.font_overrides = adjusted.into();
     }
 
     pub(crate) fn set_font_overrides(
@@ -1812,7 +1819,42 @@ mod tests {
         wrapper.font_overrides = Rc::from(font_overrides);
         wrapper.adjust_font_overrides(&(0..0), 1);
         wrapper.adjust_font_overrides(&(9..21), 0);
-        assert_eq!(&*wrapper.font_overrides, [(3..5, mono)]);
+        assert_eq!(&*wrapper.font_overrides, [(3..5, mono.clone())]);
+
+        // Replacing a selection spanning multiple font overrides must keep them non-overlapping
+        // and `split_run_by_font_overrides` must always match the requested byte length.
+        let mut wrapper = TextWrapper::new(test_font(), px(14.), None);
+        wrapper.font_overrides = Rc::from([
+            (0..2, mono.clone()),
+            (3..5, mono.clone()),
+            (6..8, mono.clone()),
+            (9..12, mono.clone()),
+        ]);
+        wrapper.adjust_font_overrides(&(1..11), 200);
+        for pair in wrapper.font_overrides.windows(2) {
+            assert!(pair[0].0.start < pair[0].0.end);
+            assert!(pair[0].0.end <= pair[1].0.start);
+        }
+        let one_byte = TextRun {
+            len: 1,
+            font: gpui::font("Sans"),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let split = split_run_by_font_overrides(one_byte.clone(), 1..2, &wrapper.font_overrides);
+        assert_eq!(split.iter().map(|run| run.len).sum::<usize>(), 1);
+
+        // Even if overlapping spans are ever passed directly, total run length still matches.
+        let overlapping = [
+            (0..10, mono.clone()),
+            (0..10, mono.clone()),
+            (0..10, mono.clone()),
+            (0..10, mono),
+        ];
+        let split = split_run_by_font_overrides(one_byte, 0..1, &overlapping);
+        assert_eq!(split.iter().map(|run| run.len).sum::<usize>(), 1);
     }
 
     #[test]
