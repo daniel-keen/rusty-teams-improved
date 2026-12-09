@@ -260,7 +260,7 @@ mod tests {
 
     use super::*;
 
-    const PRESENCE: &str = "https://presence.teams.microsoft.com/v1/me";
+    const PRESENCE: &str = "https://teams.cloud.microsoft/ups/emea/v1/me";
 
     type Sent = Arc<Mutex<Vec<(Method, String, Option<String>)>>>;
 

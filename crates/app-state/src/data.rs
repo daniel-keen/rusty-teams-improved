@@ -815,7 +815,13 @@ pub fn fetch_avatars(engine: &Arc<Engine>, user_ids: Vec<String>) -> Done {
 
 pub fn refresh_presence(engine: &Arc<Engine>, user_ids: Vec<String>) -> Done {
     let engine = engine.clone();
-    run(async move { engine.refresh_presence(&user_ids).await })
+    run(async move {
+        let result = engine.refresh_presence(&user_ids).await;
+        if let Err(error) = &result {
+            app_base::diagnostics::record(format!("presence: lookup failed: {error}"));
+        }
+        result
+    })
 }
 
 pub fn watch_presence(engine: &Arc<Engine>, user_ids: Vec<String>) -> Done {

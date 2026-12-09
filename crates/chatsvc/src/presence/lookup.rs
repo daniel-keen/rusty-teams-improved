@@ -6,10 +6,11 @@ use crate::error::Result;
 
 pub const MAX_PRESENCE_IDS: usize = 650;
 pub const MAX_SUBSCRIBE_IDS: usize = 200;
-const PRESENCE_SERVICE_URL: &str = "https://presence.teams.microsoft.com/v1/presence/getpresence/";
+const PRESENCE_SERVICE_URL: &str =
+    "https://teams.cloud.microsoft/ups/emea/v1/presence/getpresence/";
 const PRESENCE_SERVICE_SCOPE: &str = "user_impersonation";
 const PRESENCE_SUBSCRIBE_URL: &str =
-    "https://presence.teams.microsoft.com/v1/pubsub/subscriptions/";
+    "https://teams.cloud.microsoft/ups/emea/v1/pubsub/subscriptions/";
 const PRESENCE_CLIENT_VERSION: &str = "1415/26091712213";
 const ORGID_PREFIX: &str = "8:orgid:";
 

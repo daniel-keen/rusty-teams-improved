@@ -10,7 +10,7 @@ mod lookup;
 
 pub use lookup::{MAX_PRESENCE_IDS, PresenceLookup, UserPresence};
 
-const BASE_URL: &str = "https://presence.teams.microsoft.com/v1";
+const BASE_URL: &str = "https://teams.cloud.microsoft/ups/emea/v1";
 const PRESENCE_SCOPE: &str = "user_impersonation";
 const CLIENT_VERSION: &str = "1415/26091712213";
 const ORGID_PREFIX: &str = "8:orgid:";
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(request.method, Method::Put);
         assert_eq!(
             request.url,
-            "https://presence.teams.microsoft.com/v1/me/forceavailability/"
+            "https://teams.cloud.microsoft/ups/emea/v1/me/forceavailability/"
         );
         assert_eq!(
             request.body,
@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(request.method, Method::Put);
         assert_eq!(
             request.url,
-            "https://presence.teams.microsoft.com/v1/me/endpoints/"
+            "https://teams.cloud.microsoft/ups/emea/v1/me/endpoints/"
         );
         assert_eq!(
             request.body,
@@ -561,7 +561,7 @@ mod tests {
         assert_eq!(request.method, Method::Delete);
         assert_eq!(
             request.url,
-            "https://presence.teams.microsoft.com/v1/me/endpoints/epid-1"
+            "https://teams.cloud.microsoft/ups/emea/v1/me/endpoints/epid-1"
         );
         assert_eq!(request.body, None);
         assert!(header_pairs(&request).contains(&("x-ms-endpoint-id", "epid-1")));
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(request.method, Method::Post);
         assert_eq!(
             request.url,
-            "https://presence.teams.microsoft.com/v1/me/reportmyactivity/"
+            "https://teams.cloud.microsoft/ups/emea/v1/me/reportmyactivity/"
         );
         assert_eq!(
             request.body,
@@ -632,7 +632,7 @@ mod tests {
         assert_eq!(request.method, Method::Put);
         assert_eq!(
             request.url,
-            "https://presence.teams.microsoft.com/v1/me/publishnote"
+            "https://teams.cloud.microsoft/ups/emea/v1/me/publishnote"
         );
         assert_eq!(
             request.body,
@@ -686,7 +686,7 @@ mod tests {
         assert_eq!(request.method, Method::Post);
         assert_eq!(
             request.url,
-            "https://presence.teams.microsoft.com/v1/presence/getpresence/"
+            "https://teams.cloud.microsoft/ups/emea/v1/presence/getpresence/"
         );
         assert_eq!(request.body, Some(json!([{"mri": "8:orgid:me"}])));
     }
@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(request.method, Method::Put);
         assert_eq!(
             request.url,
-            "https://presence.teams.microsoft.com/v1/me/workLocation/"
+            "https://teams.cloud.microsoft/ups/emea/v1/me/workLocation/"
         );
         assert_eq!(
             request.body,
