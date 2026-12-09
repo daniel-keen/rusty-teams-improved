@@ -1,5 +1,5 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{tooltip::Tooltip, v_flex};
+use gpui_kit::component::{h_flex, tooltip::Tooltip, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -11,13 +11,126 @@ use crate::agents::{AgentRuns, runs_handle};
 use crate::app_state::{AppEvent, AppState};
 use crate::i18n::tr;
 use crate::sidebar_model::{any_unread_channel, unread_chat_count};
-use crate::theme;
+use crate::theme::{self, ElevatedSurface as _};
 use app_ui_kit::layout::{RAIL_ITEM_WIDTH, RAIL_WIDTH};
 
 const ITEM_HEIGHT: f32 = 52.;
 const ICON_SIZE: f32 = 20.;
 const LABEL_INSET: f32 = 2.;
 const LABEL_HEIGHT: f32 = 12.;
+const RAIL_ORDER_META_KEY: &str = "ui.rail_order";
+const DEFAULT_RAIL_ORDER: [SidebarTab; 6] = [
+    SidebarTab::Activity,
+    SidebarTab::Chats,
+    SidebarTab::Channels,
+    SidebarTab::Calendar,
+    SidebarTab::Calls,
+    SidebarTab::Agents,
+];
+
+#[derive(Clone)]
+struct DraggedRailItem {
+    tab: SidebarTab,
+    label: String,
+    icon: IconName,
+}
+
+struct RailDragGhost {
+    label: String,
+    icon: IconName,
+}
+
+impl Render for RailDragGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .px(px(10.))
+            .py(px(6.))
+            .gap(px(6.))
+            .items_center()
+            .rounded(px(8.))
+            .dialog_surface()
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme::text())
+            .child(icon(self.icon, 16., theme::accent_text()))
+            .child(self.label.clone())
+    }
+}
+
+fn tab_key(tab: SidebarTab) -> &'static str {
+    match tab {
+        SidebarTab::Activity => "activity",
+        SidebarTab::Chats => "chats",
+        SidebarTab::Channels => "channels",
+        SidebarTab::Calendar => "calendar",
+        SidebarTab::Calls => "calls",
+        SidebarTab::Agents => "agents",
+    }
+}
+
+fn tab_from_key(key: &str) -> Option<SidebarTab> {
+    match key.trim() {
+        "activity" => Some(SidebarTab::Activity),
+        "chats" => Some(SidebarTab::Chats),
+        "channels" => Some(SidebarTab::Channels),
+        "calendar" => Some(SidebarTab::Calendar),
+        "calls" => Some(SidebarTab::Calls),
+        "agents" => Some(SidebarTab::Agents),
+        _ => None,
+    }
+}
+
+fn parse_rail_order(stored: Option<&str>) -> Vec<SidebarTab> {
+    let mut order = Vec::with_capacity(DEFAULT_RAIL_ORDER.len());
+    if let Some(raw) = stored {
+        for part in raw.split(',') {
+            if let Some(tab) = tab_from_key(part)
+                && !order.contains(&tab)
+            {
+                order.push(tab);
+            }
+        }
+    }
+    for tab in DEFAULT_RAIL_ORDER {
+        if !order.contains(&tab) {
+            order.push(tab);
+        }
+    }
+    order
+}
+
+fn serialize_rail_order(order: &[SidebarTab]) -> String {
+    order
+        .iter()
+        .map(|tab| tab_key(*tab))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn reorder_tabs(order: &mut Vec<SidebarTab>, dragged: SidebarTab, target: SidebarTab) -> bool {
+    if dragged == target {
+        return false;
+    }
+    let Some(from) = order.iter().position(|tab| *tab == dragged) else {
+        return false;
+    };
+    let Some(to) = order.iter().position(|tab| *tab == target) else {
+        return false;
+    };
+    let item = order.remove(from);
+    order.insert(to, item);
+    true
+}
+
+fn apply_rail_order(mut items: Vec<RailItem>, order: &[SidebarTab]) -> Vec<RailItem> {
+    items.sort_by_key(|item| {
+        order
+            .iter()
+            .position(|tab| *tab == item.tab)
+            .unwrap_or(usize::MAX)
+    });
+    items
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RailBadge {
@@ -125,6 +238,7 @@ pub struct RailView {
     activity: Entity<ActivityCenter>,
     sidebar: Entity<SidebarView>,
     runs: Option<Entity<AgentRuns>>,
+    order: Vec<SidebarTab>,
     _observations: Vec<Subscription>,
 }
 
@@ -193,19 +307,54 @@ impl RailView {
         if let Some(runs) = &runs {
             observations.push(cx.observe(runs, |_, _, cx| cx.notify()));
         }
+        let stored_order = state
+            .read(cx)
+            .store
+            .meta(RAIL_ORDER_META_KEY)
+            .ok()
+            .flatten();
+        let order = parse_rail_order(stored_order.as_deref());
         RailView {
             state,
             activity,
             sidebar,
             runs,
+            order,
             _observations: observations,
         }
     }
 
-    fn item(&self, item: &RailItem, active: bool) -> AnyElement {
+    fn move_item(&mut self, dragged: SidebarTab, target: SidebarTab, cx: &mut Context<Self>) {
+        if !reorder_tabs(&mut self.order, dragged, target) {
+            return;
+        }
+        let serialized = serialize_rail_order(&self.order);
+        let _ = self
+            .state
+            .read(cx)
+            .store
+            .set_meta(RAIL_ORDER_META_KEY, &serialized);
+        cx.notify();
+    }
+
+    fn item(&self, item: &RailItem, active: bool, cx: &mut Context<Self>) -> AnyElement {
         let tab = item.tab;
         let sidebar = self.sidebar.clone();
+        let dragged = DraggedRailItem {
+            tab,
+            label: item.label.clone(),
+            icon: item.icon,
+        };
         item_element(item, active)
+            .on_drag(dragged, |dragged, _, _, cx| {
+                let label = dragged.label.clone();
+                let icon = dragged.icon;
+                cx.new(|_| RailDragGhost { label, icon })
+            })
+            .drag_over::<DraggedRailItem>(|style, _, _, _| style.bg(theme::drop_background()))
+            .on_drop(cx.listener(move |this, dragged: &DraggedRailItem, _, cx| {
+                this.move_item(dragged.tab, tab, cx);
+            }))
             .on_click(move |_, _, cx| {
                 sidebar.update(cx, |sidebar, cx| sidebar.open_tab(tab, cx));
             })
@@ -272,14 +421,17 @@ impl Render for RailView {
         } else {
             None
         };
-        let items = rail_items(
-            activity_unread,
-            unread_chats as usize,
-            channel_dot,
-            calendar,
-            show_channels,
-            calls,
-            agents,
+        let items = apply_rail_order(
+            rail_items(
+                activity_unread,
+                unread_chats as usize,
+                channel_dot,
+                calendar,
+                show_channels,
+                calls,
+                agents,
+            ),
+            &self.order,
         );
         v_flex()
             .debug_selector(|| "shell/islands/rail".into())
@@ -289,7 +441,11 @@ impl Render for RailView {
             .items_center()
             .gap(px(2.))
             .pt(px(0.))
-            .children(items.iter().map(|item| self.item(item, item.tab == active)))
+            .children(
+                items
+                    .iter()
+                    .map(|item| self.item(item, item.tab == active, cx)),
+            )
     }
 }
 
@@ -297,7 +453,10 @@ impl Render for RailView {
 mod tests {
     use app_base::ui_locale::apply_locale;
 
-    use super::{RailBadge, count_badge_for, rail_items, tooltip_text};
+    use super::{
+        RailBadge, apply_rail_order, count_badge_for, parse_rail_order, rail_items, reorder_tabs,
+        serialize_rail_order, tooltip_text,
+    };
     use crate::i18n::tr;
     use crate::views::sidebar::SidebarTab;
 
@@ -382,5 +541,36 @@ mod tests {
         let items = rail_items(0, 0, false, true, true, true, None);
         assert_eq!(tooltip_text(&items[0]), "Activity (Ctrl+1)");
         assert!(items.iter().all(|item| tooltip_text(item).ends_with(')')));
+    }
+
+    #[test]
+    fn custom_order_reorders_round_trips_and_appends_missing_tabs() {
+        let _guard = crate::i18n::locale_test_lock();
+        apply_locale("en");
+        let mut order = parse_rail_order(Some("chats,calendar,unknown,chats"));
+        assert_eq!(
+            order,
+            [
+                SidebarTab::Chats,
+                SidebarTab::Calendar,
+                SidebarTab::Activity,
+                SidebarTab::Channels,
+                SidebarTab::Calls,
+                SidebarTab::Agents,
+            ]
+        );
+        assert!(reorder_tabs(&mut order, SidebarTab::Calls, SidebarTab::Chats));
+        assert_eq!(order[0], SidebarTab::Calls);
+        assert_eq!(order[1], SidebarTab::Chats);
+        assert!(!reorder_tabs(&mut order, SidebarTab::Calls, SidebarTab::Calls));
+        let serialized = serialize_rail_order(&order);
+        assert_eq!(parse_rail_order(Some(&serialized)), order);
+
+        let rendered: Vec<SidebarTab> =
+            apply_rail_order(rail_items(0, 0, false, true, true, true, Some(0)), &order)
+                .into_iter()
+                .map(|item| item.tab)
+                .collect();
+        assert_eq!(rendered, order);
     }
 }
