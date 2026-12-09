@@ -669,7 +669,8 @@ impl ConversationView {
         let personal_session = state.personal_session.clone().filter(|_| !mode.read_only);
         if mode.demo {
             if let Some(mut record) = self.own_record(&edit.message_id, cx) {
-                record.body_html = outgoing.html();
+                let preserved = teams_core::edit_preserved(&record);
+                record.body_html = preserved.apply_to_html(&outgoing.html());
                 record.edited_at = Some(Utc::now());
                 record.subject = edited_subject(record.subject, subject.as_deref());
                 let _ = store.upsert_messages(std::slice::from_ref(&record));
@@ -691,7 +692,8 @@ impl ConversationView {
         }
         let original = self.own_record(&edit.message_id, cx);
         if let Some(mut record) = original.clone() {
-            record.body_html = outgoing.html();
+            let preserved = teams_core::edit_preserved(&record);
+            record.body_html = preserved.apply_to_html(&outgoing.html());
             record.edited_at = Some(Utc::now());
             record.subject = edited_subject(record.subject, subject.as_deref());
             let _ = store.upsert_messages(std::slice::from_ref(&record));
@@ -703,6 +705,7 @@ impl ConversationView {
         self.saving_edits.insert(message_id.clone());
         self.rebuild(false, cx);
         let sent = outgoing.clone();
+        let original_for_send = original.clone();
         let edited_conversation = conversation_id.clone();
         let receiver = runtime::spawn(async move {
             if let Some(engine) = engine {
@@ -719,11 +722,17 @@ impl ConversationView {
             } else {
                 let session = personal_session.expect("personal session");
                 let messages = chatsvc::personal::messages(&session);
-                chatsvc::personal::edit_html(
+                let (html, qtd_msgs) =
+                    teams_core::personal_edit_payload(original_for_send.as_ref(), &sent.html());
+                chatsvc::personal::edit_html_with_properties(
                     &messages,
                     &conversation_id,
                     &edit.message_id,
-                    &sent.html(),
+                    &html,
+                    &chatsvc::EditProperties {
+                        qtd_msgs: qtd_msgs.as_deref(),
+                        ..chatsvc::EditProperties::default()
+                    },
                 )
                 .await
                 .map_err(|error| error.to_string())

@@ -76,6 +76,32 @@ async fn edit_chat_puts_the_message_object() {
 }
 
 #[tokio::test]
+async fn edit_with_properties_preserves_qtd_msgs_and_files() {
+    let mock = Mock::new(&[200]);
+    let qtd = r#"[{"messageId":"1700","sender":"8:orgid:ada","time":1700}]"#;
+    let files = r#"[{"id":"f1","fileName":"plan.pdf"}]"#;
+    messages(&mock)
+        .edit_message_with_properties(
+            &ConversationRef::chat("19:a@thread.v2"),
+            "m1",
+            "<blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Reply\" itemid=\"1700\"></blockquote><p>hi</p>",
+            &chatsvc::EditProperties {
+                mentions: None,
+                subject: None,
+                qtd_msgs: Some(qtd),
+                files: Some(files),
+            },
+        )
+        .await
+        .unwrap();
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 1);
+    let body = requests[0].body.as_ref().unwrap();
+    assert_eq!(body["properties"]["qtdMsgs"], qtd);
+    assert_eq!(body["properties"]["files"], files);
+}
+
+#[tokio::test]
 async fn channel_reply_encodes_the_messageid_suffix() {
     let mock = Mock::new(&[200]);
     messages(&mock)

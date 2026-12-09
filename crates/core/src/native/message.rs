@@ -74,13 +74,23 @@ pub(crate) fn graph_message_json(conversation_id: &str, native: &Value) -> Optio
         attachments.extend(swift_attachments(content));
     }
     attachments.extend(body.quotes.iter().map(|quote| {
+        let message_sender = match (quote.sender_mri.as_deref(), quote.sender_name.as_deref()) {
+            (Some(mri), name) if mri.starts_with(BOT_PREFIX) => {
+                Some(json!({"application": {"id": &mri[BOT_PREFIX.len()..], "displayName": name}}))
+            }
+            (Some(mri), name) => {
+                Some(json!({"user": {"id": user_id(mri), "displayName": name}}))
+            }
+            (None, Some(name)) => Some(json!({"user": {"id": Value::Null, "displayName": name}})),
+            (None, None) => None,
+        };
         json!({
             "id": quote.message_id,
             "contentType": "messageReference",
             "content": json!({
                 "messageId": quote.message_id,
                 "messagePreview": quote.preview,
-                "messageSender": quote.sender_mri.as_deref().map(|mri| json!({"user": {"id": user_id(mri), "displayName": quote.sender_name}})),
+                "messageSender": message_sender,
             }).to_string(),
         })
     }));

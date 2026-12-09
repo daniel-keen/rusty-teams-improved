@@ -188,7 +188,6 @@ async fn the_notes_chat_takes_every_write_without_a_graph_chat_lookup() {
     let calls = fake.calls();
     for expected in [
         "chatsvc post 48:notes",
-        "edit 1727203440000 edited",
         "set_reaction 1727203440000 \u{1f44d}",
         "unset_reaction 1727203440000 \u{1f44d}",
         "upload chat-files plan.txt 4",
@@ -199,6 +198,12 @@ async fn the_notes_chat_takes_every_write_without_a_graph_chat_lookup() {
             "{expected} in {calls:?}"
         );
     }
+    assert!(
+        calls.iter().any(|call| call.starts_with("edit 1727203440000 ")
+            && call.contains("schema.skype.com/Reply")
+            && call.ends_with("edited")),
+        "expected edit preserving quote in {calls:?}"
+    );
     assert!(
         calls
             .iter()
@@ -1547,4 +1552,31 @@ async fn a_quoted_channel_reply_is_written_through_chatsvc_in_the_teams_quote_sh
     assert_eq!(sent.message_id, "1727203440000");
     assert_eq!(sent.reply_to_id.as_deref(), Some("m0030"));
     assert!(sent.body_html.starts_with(&quote));
+}
+
+#[tokio::test]
+async fn editing_a_freshly_sent_quoted_reply_keeps_its_inline_quote() {
+    let fake = Arc::new(Fake::default());
+    fake.set_chat_messages(numbered(2));
+    let engine = chat_engine(&fake, small_pages()).await;
+    engine.fetch_newer(CHAT).await.unwrap();
+    let sent = engine.reply_to(CHAT, "m0001", "initial").await.unwrap();
+    let mut refreshed = message(9001, 500, &sent.body_html);
+    refreshed.id = sent.message_id.clone();
+    fake.set_chat_messages(vec![refreshed]);
+    let edited_html = r#"<p>edited</p><pre class="language-rs"><code>fn f() {}</code></pre>"#;
+    engine
+        .edit_post_html(CHAT, &sent.message_id, edited_html, &[], None)
+        .await
+        .unwrap();
+    let calls = fake.calls();
+    let edit_call = calls
+        .iter()
+        .find(|call| call.starts_with(&format!("edit {} ", sent.message_id)))
+        .expect("edit call recorded");
+    assert!(
+        edit_call.contains("schema.skype.com/Reply") && edit_call.contains("itemid=\"m0001\""),
+        "{edit_call}"
+    );
+    assert!(edit_call.contains("fn f() {}"), "{edit_call}");
 }

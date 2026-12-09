@@ -110,6 +110,14 @@ impl Messages<SessionMessageTransport> {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct EditProperties<'a> {
+    pub mentions: Option<&'a str>,
+    pub subject: Option<&'a str>,
+    pub qtd_msgs: Option<&'a str>,
+    pub files: Option<&'a str>,
+}
+
 impl<T: MessageTransport> Messages<T> {
     pub fn with_transport(transport: T, region: &str) -> Self {
         Messages {
@@ -165,13 +173,41 @@ impl<T: MessageTransport> Messages<T> {
         mentions: Option<&str>,
         subject: Option<&str>,
     ) -> Result<()> {
+        self.edit_message_with_properties(
+            conversation,
+            message_id,
+            html,
+            &EditProperties {
+                mentions,
+                subject,
+                ..EditProperties::default()
+            },
+        )
+        .await
+    }
+
+    /// The PUT replaces all properties, so any preserved mentions, subject, quoted messages, or
+    /// file attachments must be passed in `properties`.
+    pub async fn edit_message_with_properties(
+        &self,
+        conversation: &ConversationRef,
+        message_id: &str,
+        html: &str,
+        properties: &EditProperties<'_>,
+    ) -> Result<()> {
         let url = self.message_url(conversation, message_id);
         let mut body = edit_body(message_id, html);
-        if let Some(mentions) = mentions {
+        if let Some(mentions) = properties.mentions {
             body["properties"]["mentions"] = json!(mentions);
         }
-        if let Some(subject) = subject {
+        if let Some(subject) = properties.subject {
             body["properties"]["subject"] = json!(subject);
+        }
+        if let Some(qtd_msgs) = properties.qtd_msgs {
+            body["properties"]["qtdMsgs"] = json!(qtd_msgs);
+        }
+        if let Some(files) = properties.files {
+            body["properties"]["files"] = json!(files);
         }
         let mut answer = self.put(&url, &body).await?;
         if answer.status == 404 {

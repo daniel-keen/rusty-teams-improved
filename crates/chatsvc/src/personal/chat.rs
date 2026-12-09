@@ -158,9 +158,31 @@ pub async fn edit_html(
     message_id: &str,
     html: &str,
 ) -> ChatResult<()> {
+    edit_html_with_properties(
+        messages,
+        conversation_id,
+        message_id,
+        html,
+        &crate::EditProperties::default(),
+    )
+    .await
+}
+
+pub async fn edit_html_with_properties(
+    messages: &PersonalMessages,
+    conversation_id: &str,
+    message_id: &str,
+    html: &str,
+    properties: &crate::EditProperties<'_>,
+) -> ChatResult<()> {
     PersonalProtocol::new().ensure_researched(PersonalOperation::EditMessage)?;
     messages
-        .edit_message(&ConversationRef::chat(conversation_id), message_id, html)
+        .edit_message_with_properties(
+            &ConversationRef::chat(conversation_id),
+            message_id,
+            html,
+            properties,
+        )
         .await
 }
 

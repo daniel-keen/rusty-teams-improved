@@ -401,12 +401,57 @@ pub fn images(record: &MessageRecord) -> Vec<ImageRef> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EditPreserved {
+    pub reply_quotes_html: String,
     pub images_html: String,
     pub files: Vec<graph::FileReference>,
     pub kept: Vec<graph::KeptAttachment>,
 }
 
-/// What an edit must carry over: the `<img>` elements, the file attachments and the quote or card attachments, each matched to its `<attachment id>` tag.
+impl EditPreserved {
+    /// Reattaches the original message's quotes, images, and attachment markers around edited
+    /// `html` so an optimistic local update keeps them visible and leaves the stored record intact
+    /// for the remote edit call.
+    pub fn apply_to_html(&self, html: &str) -> String {
+        let mut combined = String::with_capacity(
+            self.reply_quotes_html.len() + html.len() + self.images_html.len(),
+        );
+        combined.push_str(&self.reply_quotes_html);
+        for kept in &self.kept {
+            combined.push_str(&format!("<attachment id=\"{}\"></attachment>", kept.id));
+        }
+        combined.push_str(html);
+        combined.push_str(&self.images_html);
+        for file in &self.files {
+            combined.push_str(&format!(
+                "<attachment id=\"{}\"></attachment>",
+                file.attachment_id
+            ));
+        }
+        combined
+    }
+}
+
+fn is_reply_blockquote(element: ElementRef<'_>) -> bool {
+    element.value().name() == "blockquote"
+        && element
+            .value()
+            .attr("itemtype")
+            .is_some_and(|itemtype| itemtype.contains(REPLY_ITEMTYPE))
+        && !element
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|ancestor| ancestor.value().name() == "blockquote")
+}
+
+fn inside_reply_blockquote(element: ElementRef<'_>) -> bool {
+    element
+        .ancestors()
+        .filter_map(ElementRef::wrap)
+        .any(is_reply_blockquote)
+}
+
+/// What an edit must carry over: inline reply blockquotes, `<img>`/`<video>`/`<URIObject>` elements,
+/// the file attachments and the quote or card attachments, each matched to its `<attachment id>` tag.
 pub fn edit_preserved(record: &MessageRecord) -> EditPreserved {
     let fragment = Html::parse_fragment(&record.body_html);
     let mut preserved = EditPreserved::default();
@@ -416,6 +461,13 @@ pub fn edit_preserved(record: &MessageRecord) -> EditPreserved {
         .descendants()
         .filter_map(ElementRef::wrap)
     {
+        if is_reply_blockquote(element) {
+            preserved.reply_quotes_html.push_str(&element.html());
+            continue;
+        }
+        if inside_reply_blockquote(element) {
+            continue;
+        }
         let value = element.value();
         let is_emoji = value
             .attr("itemtype")
@@ -427,6 +479,11 @@ pub fn edit_preserved(record: &MessageRecord) -> EditPreserved {
                     .push_str(&format!("<p>{}</p>", element.html()));
             }
             "video" if video_element_thumbnail_url(element).is_some() => {
+                preserved
+                    .images_html
+                    .push_str(&format!("<p>{}</p>", element.html()));
+            }
+            "uriobject" if uri_object_thumbnail_url(element).is_some() => {
                 preserved
                     .images_html
                     .push_str(&format!("<p>{}</p>", element.html()));
@@ -1331,6 +1388,41 @@ mod tests {
         let preserved = edit_preserved(&record(QUOTED_HTML, attachments));
         assert_eq!(preserved.files[0].attachment_id, "F1");
         assert!(preserved.kept.is_empty());
+    }
+
+    #[test]
+    fn inline_reply_blockquote_is_preserved_and_plain_blockquote_is_not() {
+        let html = r#"<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1751975663649"><strong itemprop="mri" itemid="8:orgid:ann">Ann</strong><span itemprop="time" itemid="1751975663649"></span><p itemprop="preview">old &amp; true</p></blockquote><blockquote>plain quote</blockquote><p>answer</p>"#;
+        let stored = record(html, "[]");
+        let preserved = edit_preserved(&stored);
+        assert!(preserved.reply_quotes_html.contains("schema.skype.com/Reply"));
+        assert!(preserved.reply_quotes_html.contains("1751975663649"));
+        assert!(!preserved.reply_quotes_html.contains("plain quote"));
+
+        let edited_code = r#"<p>fixed</p><p itemtype="http://schema.skype.com/CodeBlockEditor" id="codeBlockEditor-1">&nbsp;</p><pre itemid="codeBlockEditor-1" class="language-rs"><code>fn main() {}</code></pre>"#;
+        let optimistic = preserved.apply_to_html(edited_code);
+        assert!(optimistic.starts_with("<blockquote "));
+        assert!(optimistic.contains("fn main() {}"));
+
+        // Re-running edit_preserved on the optimistically updated record keeps the same quote.
+        let again = edit_preserved(&record(&optimistic, "[]"));
+        assert_eq!(again.reply_quotes_html, preserved.reply_quotes_html);
+    }
+
+    #[test]
+    fn apply_to_html_keeps_message_reference_attachment_intact_for_remote_edit() {
+        let attachments = r#"[
+            {"content_type":"messageReference","name":null,"url":null,"text":null,"id":"1751975663649","content":"{\"messageId\":\"1751975663649\",\"messagePreview\":\"hi\",\"messageSender\":{\"user\":{\"id\":\"ann\",\"displayName\":\"Ann\"}}}","quote":{"message_id":"1751975663649","preview":"hi","sender_name":"Ann"}}
+        ]"#;
+        let original = record(
+            "<attachment id=\"1751975663649\"></attachment><p>before</p>",
+            attachments,
+        );
+        let preserved = edit_preserved(&original);
+        let optimistic_html = preserved.apply_to_html("<p>after</p><pre><code>let x = 1;</code></pre>");
+        assert!(optimistic_html.starts_with("<attachment id=\"1751975663649\"></attachment>"));
+        let reread = edit_preserved(&record(&optimistic_html, attachments));
+        assert_eq!(reread.kept, preserved.kept);
     }
 
     #[test]

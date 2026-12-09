@@ -16,9 +16,9 @@ pub mod read_horizon;
 
 pub use chat::{
     ChatParityStage, PersonalMessages, chat_ids_from_updates, delete_message, edit_html,
-    ensure_stage, fetch_messages, fetch_updates, messages, native_messages_from_list,
-    post_html_message, post_html_message_with_properties, set_reaction, sync_token_from_updates,
-    undelete_message, unset_reaction,
+    edit_html_with_properties, ensure_stage, fetch_messages, fetch_updates, messages,
+    native_messages_from_list, post_html_message, post_html_message_with_properties, set_reaction,
+    sync_token_from_updates, undelete_message, unset_reaction,
 };
 pub use cookie_fetch::PersonalCookieTransport;
 pub use hosts::{

@@ -993,14 +993,18 @@ impl Remote for Graph {
     ) -> Result<()> {
         match chatsvc_conversation(target) {
             Some(conversation) if mentions.is_empty() => {
-                let html = format!("{}{html}{}", extras.kept_html(), extras.files_html());
+                let payload = crate::teams_quote::chatsvc_edit_payload(html, &[], extras);
                 Ok(Messages::new(self.session())
-                    .edit_message_with_mentions(
+                    .edit_message_with_properties(
                         &conversation,
                         target.message_id(),
-                        &html,
-                        None,
-                        subject,
+                        &payload.html,
+                        &chatsvc::EditProperties {
+                            mentions: None,
+                            subject,
+                            qtd_msgs: payload.qtd_msgs.as_deref(),
+                            files: payload.files.as_deref(),
+                        },
                     )
                     .await?)
             }
@@ -1013,19 +1017,19 @@ impl Remote for Graph {
                         Graph::edit_message(self, target, html, mentions, extras, subject).await?,
                     );
                 };
-                let html = format!(
-                    "{}{}{}",
-                    extras.kept_html(),
-                    crate::teams_quote::chatsvc_mention_html(html, mentions),
-                    extras.files_html()
-                );
+                let mentions_json = serde_json::Value::Array(entries).to_string();
+                let payload = crate::teams_quote::chatsvc_edit_payload(html, mentions, extras);
                 Ok(Messages::new(self.session())
-                    .edit_message_with_mentions(
+                    .edit_message_with_properties(
                         &conversation,
                         target.message_id(),
-                        &html,
-                        Some(&serde_json::Value::Array(entries).to_string()),
-                        subject,
+                        &payload.html,
+                        &chatsvc::EditProperties {
+                            mentions: Some(&mentions_json),
+                            subject,
+                            qtd_msgs: payload.qtd_msgs.as_deref(),
+                            files: payload.files.as_deref(),
+                        },
                     )
                     .await?)
             }

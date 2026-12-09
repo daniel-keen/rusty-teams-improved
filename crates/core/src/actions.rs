@@ -834,6 +834,9 @@ impl<R: Remote> SyncEngine<R> {
             .remove(message_id)
         {
             let preserved = crate::stored::edit_preserved(&record);
+            if !preserved.reply_quotes_html.is_empty() {
+                html = format!("{}{html}", preserved.reply_quotes_html);
+            }
             html.push_str(&preserved.images_html);
             extras.files = preserved.files;
             extras.kept = preserved.kept;
