@@ -57,6 +57,12 @@ const COLLAPSED_TEAMS_META_KEY: &str = "sidebar_collapsed_teams";
 const ROW_HEIGHT: f32 = 54.;
 const ROW_MORE_TOP: f32 = 6.;
 const ROW_MORE_RIGHT: f32 = 6.;
+const UNREAD_BAR_WIDTH: f32 = 3.;
+const UNREAD_BAR_INSET_CHAT: f32 = 8.;
+const UNREAD_BAR_INSET_CHANNEL: f32 = 6.;
+const UNREAD_ROW_TINT: f32 = 0.09;
+const UNREAD_ROW_HOVER_TINT: f32 = 0.15;
+const UNREAD_MUTED_TINT: f32 = 0.16;
 const PROPOSAL_DOT_SIZE: f32 = 8.;
 const PINNED_CHANNEL_HEIGHT: f32 = 48.;
 const SECTION_HEIGHT: f32 = 30.;
@@ -1039,7 +1045,7 @@ impl SidebarView {
             } else {
                 FontWeight::NORMAL
             })
-            .text_color(theme::text())
+            .text_color(chat_title_color(unread, selected))
             .child(item.title.clone());
         let row_group = SharedString::from(format!("chat-row-{}", item.id));
         let time = h_flex()
@@ -1047,6 +1053,7 @@ impl SidebarView {
             .gap(px(4.))
             .items_center()
             .text_size(px(11.))
+            .when(unread, |time| time.font_weight(FontWeight::SEMIBOLD))
             .text_color(if unread {
                 theme::accent_text()
             } else {
@@ -1116,6 +1123,9 @@ impl SidebarView {
                         .items_center()
                         .text_size(px(12.5))
                         .when(italic, |preview| preview.italic())
+                        .when(unread && !italic, |preview| {
+                            preview.font_weight(FontWeight::SEMIBOLD)
+                        })
                         .text_color(preview_color)
                         .child(div().truncate().child(text))
                 }),
@@ -1176,6 +1186,7 @@ impl SidebarView {
                         chat_menu(popup, window, cx, &more_context, &more_target)
                     }),
             );
+        let muted = item.muted;
         h_flex()
             .id(SharedString::from(format!("chat-{}", item.id)))
             .debug_selector(|| chat_row_selector(&item.id))
@@ -1190,7 +1201,16 @@ impl SidebarView {
             .rounded(px(8.))
             .cursor_pointer()
             .when(selected, |row| row.bg(theme::surface_raised()))
-            .when(!selected, |row| row.hover(|row| row.bg(theme::row_hover())))
+            .when(!selected && unread, |row| {
+                row.bg(unread_row_fill(muted))
+                    .hover(move |row| row.bg(unread_row_hover_fill(muted)))
+            })
+            .when(!selected && !unread, |row| {
+                row.hover(|row| row.bg(theme::row_hover()))
+            })
+            .when(unread, |row| {
+                row.child(unread_accent_bar(muted, UNREAD_BAR_INSET_CHAT))
+            })
             .on_drag(dragged, |dragged, _, _, cx| {
                 let title = dragged.title.clone();
                 cx.new(|_| DragGhost { title })
@@ -1440,8 +1460,10 @@ impl SidebarView {
         let menu_channel_id = channel_id.to_owned();
         let selection = Selection::Channel(channel_id.to_owned());
         let time = channel_activity(channel);
+        let muted = notifications.level == ChannelNotificationLevel::Off;
         h_flex()
             .id(SharedString::from(format!("pinned-{channel_id}")))
+            .relative()
             .mx(px(6.))
             .h(px(PINNED_CHANNEL_HEIGHT))
             .px(px(10.))
@@ -1450,7 +1472,16 @@ impl SidebarView {
             .rounded(px(8.))
             .cursor_pointer()
             .when(selected, |row| row.bg(theme::surface_raised()))
-            .when(!selected, |row| row.hover(|row| row.bg(theme::row_hover())))
+            .when(!selected && unread, |row| {
+                row.bg(unread_row_fill(muted))
+                    .hover(move |row| row.bg(unread_row_hover_fill(muted)))
+            })
+            .when(!selected && !unread, |row| {
+                row.hover(|row| row.bg(theme::row_hover()))
+            })
+            .when(unread, |row| {
+                row.child(unread_accent_bar(muted, UNREAD_BAR_INSET_CHAT))
+            })
             .child(team_avatar(team_photo, &team.name, &team.id, 28., 7.))
             .child(
                 v_flex()
@@ -1476,6 +1507,7 @@ impl SidebarView {
                                 div()
                                     .flex_none()
                                     .text_size(px(11.))
+                                    .when(unread, |t| t.font_weight(FontWeight::SEMIBOLD))
                                     .text_color(if unread {
                                         theme::accent_text()
                                     } else {
@@ -1614,13 +1646,15 @@ impl SidebarView {
         let revealed = self.revealed_channel_teams.contains(&team_id);
         let rows = team_channel_rows(entry, hoisted_only, revealed, is_selected);
         for channel in &rows.shown {
+            let unread = channel_shows_unread(entry, channel);
             band.place(
                 CHANNEL_ROW_HEIGHT,
                 self.team_channel_row(
                     channel,
                     is_selected(channel),
+                    unread,
                     channel_name_style(
-                        channel_shows_unread(entry, channel),
+                        unread,
                         channel_shown(entry, &channel.id),
                         is_selected(channel),
                     ),
@@ -1633,12 +1667,14 @@ impl SidebarView {
             return;
         }
         for channel in rows.revealed {
+            let unread = channel_shows_unread(entry, channel);
             band.place(
                 CHANNEL_ROW_HEIGHT,
                 self.team_channel_row(
                     channel,
                     false,
-                    channel_name_style(channel_shows_unread(entry, channel), false, false),
+                    unread,
+                    channel_name_style(unread, false, false),
                     entry.channel_notifications(&channel.id),
                     channel_badge(entry, &channel.id),
                 ),
@@ -1730,6 +1766,7 @@ impl SidebarView {
         &self,
         channel: &ChannelRecord,
         is_selected: bool,
+        unread: bool,
         name_style: NameStyle,
         notifications: ChannelNotifications,
         badge: Option<MentionBadge>,
@@ -1738,9 +1775,11 @@ impl SidebarView {
         let menu_state = self.state.clone();
         let menu_channel_id = channel.id.clone();
         let selection = Selection::Channel(channel.id.clone());
+        let muted = notifications.level == ChannelNotificationLevel::Off;
         h_flex()
             .id(SharedString::from(format!("channel-{}", channel.id)))
             .debug_selector(|| CHANNEL_ROW_TAG.into())
+            .relative()
             .mx(px(6.))
             .h(px(CHANNEL_ROW_HEIGHT))
             .flex_none()
@@ -1751,8 +1790,15 @@ impl SidebarView {
             .rounded(px(8.))
             .cursor_pointer()
             .when(is_selected, |row| row.bg(theme::surface_raised()))
-            .when(!is_selected, |row| {
+            .when(!is_selected && unread, |row| {
+                row.bg(unread_row_fill(muted))
+                    .hover(move |row| row.bg(unread_row_hover_fill(muted)))
+            })
+            .when(!is_selected && !unread, |row| {
                 row.hover(|row| row.bg(theme::row_hover()))
+            })
+            .when(unread, |row| {
+                row.child(unread_accent_bar(muted, UNREAD_BAR_INSET_CHANNEL))
             })
             .child(
                 h_flex()
@@ -1782,7 +1828,12 @@ impl SidebarView {
                 div()
                     .flex_none()
                     .text_size(px(11.))
-                    .text_color(theme::text_muted())
+                    .when(unread, |t| t.font_weight(FontWeight::SEMIBOLD))
+                    .text_color(if unread {
+                        theme::accent_text()
+                    } else {
+                        theme::text_muted()
+                    })
                     .child(channel_activity(channel)),
             )
             .children(badge.map(mention_badge))
@@ -1941,6 +1992,47 @@ impl SidebarView {
             .track_scroll(&self.channels_scroll)
             .child(band.list);
         with_top_edge(scroll_area, &self.channels_scroll, SIDEBAR_SCROLL_DIVIDER).into_any_element()
+    }
+}
+
+fn chat_title_color(unread: bool, selected: bool) -> Hsla {
+    if unread {
+        theme::text_strong()
+    } else if selected {
+        theme::text()
+    } else {
+        theme::text_soft()
+    }
+}
+
+fn unread_accent_bar(muted: bool, inset_y: f32) -> Div {
+    div()
+        .absolute()
+        .left(px(1.))
+        .top(px(inset_y))
+        .bottom(px(inset_y))
+        .w(px(UNREAD_BAR_WIDTH))
+        .rounded_full()
+        .bg(if muted {
+            theme::badge_muted()
+        } else {
+            theme::accent()
+        })
+}
+
+fn unread_row_fill(muted: bool) -> Hsla {
+    if muted {
+        theme::badge_muted().opacity(UNREAD_MUTED_TINT)
+    } else {
+        theme::accent().opacity(UNREAD_ROW_TINT)
+    }
+}
+
+fn unread_row_hover_fill(muted: bool) -> Hsla {
+    if muted {
+        theme::row_hover()
+    } else {
+        theme::accent().opacity(UNREAD_ROW_HOVER_TINT)
     }
 }
 
@@ -2321,9 +2413,13 @@ impl Render for SidebarView {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{drop_target, parse_collapsed_teams, serialize_collapsed_teams, team_expanded};
+    use super::{
+        chat_title_color, drop_target, parse_collapsed_teams, serialize_collapsed_teams,
+        team_expanded, unread_row_fill, unread_row_hover_fill,
+    };
     use crate::data::PENDING_FOLDER_PREFIX;
     use crate::sidebar_model::{Section, SectionKind};
+    use crate::theme;
 
     fn section(id: &str, kind: SectionKind) -> Section {
         Section {
@@ -2373,5 +2469,15 @@ mod tests {
         assert_eq!(json, r#"["a","b"]"#);
         assert_eq!(parse_collapsed_teams(&json), collapsed);
         assert!(parse_collapsed_teams("garbage").is_empty());
+    }
+
+    #[test]
+    fn unread_chats_get_stronger_title_and_distinct_row_tint() {
+        assert_eq!(chat_title_color(true, false), theme::text_strong());
+        assert_eq!(chat_title_color(true, true), theme::text_strong());
+        assert_eq!(chat_title_color(false, true), theme::text());
+        assert_eq!(chat_title_color(false, false), theme::text_soft());
+        assert_ne!(unread_row_fill(false), unread_row_fill(true));
+        assert!(unread_row_hover_fill(false).a > unread_row_fill(false).a);
     }
 }
