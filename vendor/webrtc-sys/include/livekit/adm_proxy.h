@@ -20,6 +20,12 @@
 #include <utility>
 #include <variant>
 
+#if defined(__APPLE__) && !defined(WEBRTC_IOS)
+#include <CoreAudio/CoreAudio.h>
+#include <memory>
+#include <mutex>
+#endif
+
 #include "api/environment/environment.h"
 #include "api/scoped_refptr.h"
 #include "api/sequence_checker.h"
@@ -332,6 +338,39 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   std::optional<bool> selected_stereo_playout_ RTC_GUARDED_BY(worker_thread_);
   std::optional<bool> selected_stereo_recording_
       RTC_GUARDED_BY(worker_thread_);
+
+#if defined(__APPLE__) && !defined(WEBRTC_IOS)
+  struct MacFormatWatchState {
+    std::mutex mutex;
+    AdmProxy* proxy = nullptr;
+    webrtc::Thread* worker_thread = nullptr;
+    std::weak_ptr<MacFormatWatchState> self;
+  };
+
+  AudioDeviceID ResolveMacPlayoutDeviceId() const RTC_RUN_ON(worker_thread_);
+  void SnapshotMacPlayoutFormat() RTC_RUN_ON(worker_thread_);
+  void StartMacPlayoutFormatWatch() RTC_RUN_ON(worker_thread_);
+  void StopMacPlayoutFormatWatch() RTC_RUN_ON(worker_thread_);
+  void OnMacPlayoutFormatChangedOnWorker(AudioObjectID device_id)
+      RTC_RUN_ON(worker_thread_);
+  void ReinitMacPlayoutOnWorker(AudioDeviceID device_id,
+                                uint32_t expected_channels,
+                                int retries_remaining)
+      RTC_RUN_ON(worker_thread_);
+  static OSStatus OnMacPlayoutFormatChanged(
+      AudioObjectID object_id,
+      UInt32 number_addresses,
+      const AudioObjectPropertyAddress* addresses,
+      void* client_data);
+
+  std::shared_ptr<MacFormatWatchState> mac_watch_state_;
+  AudioDeviceID init_playout_device_ RTC_GUARDED_BY(worker_thread_) =
+      kAudioObjectUnknown;
+  uint32_t init_playout_channels_ RTC_GUARDED_BY(worker_thread_) = 0;
+  AudioDeviceID watched_playout_device_ RTC_GUARDED_BY(worker_thread_) =
+      kAudioObjectUnknown;
+  uint32_t watched_playout_channels_ RTC_GUARDED_BY(worker_thread_) = 0;
+#endif
 };
 
 }  // namespace livekit_ffi
