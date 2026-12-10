@@ -2,17 +2,19 @@
 
 <img src="crates/app/assets/icon/teams-fast-256.png" alt="Rusty Teams logo" width="112">
 
-# Rusty Teams
+# Rusty Teams Improved
 
 **A fast, native Microsoft Teams chat client. Written in Rust, rendered on the GPU. No admin approval needed.**
 
+*Fork of [danieldaeschle/rusty-teams](https://github.com/danieldaeschle/rusty-teams) with UI enhancements, media & editing fixes, and macOS refinements.*
+
+[![Latest Release](https://img.shields.io/github/v/release/daniel-keen/rusty-teams-improved?label=release)](https://github.com/daniel-keen/rusty-teams-improved/releases)
 [![Rust](https://img.shields.io/badge/Rust-2024-dea584?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GPUI](https://img.shields.io/badge/UI-GPUI-c4642d)](https://www.gpui.rs/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-3b3b3b)](#status)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea043)](LICENSE)
-[![Discord](https://img.shields.io/badge/chat-Discord-5865f2?logo=discord&logoColor=white)](https://discord.gg/SPQQp3DCH)
 
-[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Roadmap](ROADMAP.md) · [Discord](https://discord.gg/SPQQp3DCH)
+[Fork Improvements](#whats-new-in-this-fork) · [Features](#features) · [Quick start](#quick-start) · [Releases](https://github.com/daniel-keen/rusty-teams-improved/releases) · [How it works](#how-it-works)
 
 <img src=".github/app-demo.png" alt="Rusty Teams" width="900">
 
@@ -20,6 +22,20 @@
 
 > [!NOTE]
 > Unofficial. Not affiliated with or endorsed by Microsoft. It uses the same web APIs as the Teams web app, which can change at any time.
+
+## What's new in this fork
+
+Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danieldaeschle/rusty-teams) (`v0.8.0+`) with the following additions and fixes:
+
+- **Resizable sidebar** — drag the border between the chat/channel sidebar and the conversation pane to adjust its width.
+- **Reorderable left navigation rail** — drag-and-drop left rail buttons into your preferred order.
+- **Clearer unread chat & channel indicators** — unread items stand out with a left accent bar, subtle row tint, and stronger typography.
+- **Video clip playback** — renders Teams AMS `asyncgw` and `URIObject` video clips instead of empty message bubbles.
+- **Reply quotes preserved on edit** — editing a quoted reply (including adding code blocks or other formatting) keeps the quoted target message intact both locally and on Teams servers.
+- **DLP / policy-blocked & upload error details** — shows policy-blocked (DLP) message details and upload/send failure reasons inline.
+- **Message editor paste crash fix** — prevents panics when pasting multi-line text while editing a formatted message.
+- **macOS audio & display refinements** — crisp Retina text rendering (CoreGraphics font smoothing disabled by default) and automatic CoreAudio playout reinitialization when Bluetooth headsets change output channels.
+- **Realtime & presence stability** — handles Trouter disconnect frames cleanly, prefers fresher refreshed tokens, and uses the regional `teams.cloud.microsoft/ups/emea/v1` presence endpoint.
 
 ## Why
 
@@ -123,6 +139,9 @@
 <summary><b>macOS details</b></summary>
 
 - Screen share uses the ScreenCaptureKit system dialog.
+- CoreGraphics font smoothing is disabled by default for sharper Retina text.
+- CoreAudio playout automatically reinitializes when Bluetooth headsets switch output channel layouts.
+- Release builds in this fork are ad-hoc signed: unzip `rusty-teams-*-macos-arm64.zip`, move `Rusty Teams.app` to `/Applications`, and if Gatekeeper prompts on first launch, right-click → **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Rusty Teams.app"`).
 
 </details>
 
@@ -130,9 +149,12 @@ The remaining gaps are planned, see [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
-Download the build for your platform from [Releases](https://github.com/danieldaeschle/rusty-teams/releases) and sign in with your work account.
+Download the latest macOS (Apple Silicon) or Windows (x64) build from [Releases](https://github.com/daniel-keen/rusty-teams-improved/releases) and sign in with your work account.
 
-Nightly builds of `main` are pre-releases tagged `v<next version>-nightly.<date>`. A nightly updates to newer nightlies and then to the next release; a release build never offers nightlies.
+- **macOS (Apple Silicon, macOS 14+):** download `rusty-teams-*-macos-arm64.zip`, unzip it, and drag `Rusty Teams.app` into `/Applications`.
+- **Windows (x86_64):** download and run `rusty-teams-*-windows-amd64.exe`.
+
+For upstream Linux packages and nightlies, see [danieldaeschle/rusty-teams](https://github.com/danieldaeschle/rusty-teams/releases).
 
 Or build it yourself:
 
