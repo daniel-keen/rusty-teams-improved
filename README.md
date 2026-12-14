@@ -99,7 +99,7 @@ Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danie
 
 **App**
 - Dark theme, opens instantly from the cache
-- Windows downloads a newer release quietly and restarts when idle. Linux under `~/.local` asks first. Other installs open the release page. Flatpak does not check.
+- **Built-in self-updater (Windows & macOS):** checks [`daniel-keen/rusty-teams-improved`](https://github.com/daniel-keen/rusty-teams-improved/releases) in the background (and on demand via **Settings → General → Check now** or macOS **Help → Check for Updates…**), shows an **`Update v...`** pill in the top bar when a newer release exists, verifies the SHA-256 digest, and replaces & relaunches the app when clicked. Linux under `~/.local` asks first; Flatpak does not check.
 - Single instance: a second start brings the window to the front
 - Guest orgs: the avatar menu lists every org of your account (home and guest tenants) with unread counts; picking one restarts on it with its own cache. Messages from the other orgs show as toasts
 
@@ -111,7 +111,7 @@ Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danie
 | Sign-in | Embedded WebView2 | Your browser, headless | Your browser, headless |
 | Download | `.exe` | `.tar.gz`, self-installs to the app menu | `.app` (Apple Silicon, macOS 14+) |
 | Tray icon | Yes | StatusNotifierItem | Menu bar |
-| Updates | Quiet download, idle restart | Asks when installed under `~/.local`; otherwise opens the release page | Opens the release page |
+| Updates | Top-bar `Update v...` pill: click to download, verify SHA-256, replace `.exe`, and relaunch | Asks when installed under `~/.local`; otherwise opens the release page | Top-bar `Update v...` pill: click to download, verify SHA-256, replace `.app`, and relaunch |
 
 <details>
 <summary><b>Sign-in on Linux and macOS</b></summary>
@@ -142,6 +142,7 @@ Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danie
 - Screen share uses the ScreenCaptureKit system dialog.
 - CoreGraphics font smoothing is disabled by default for sharper Retina text.
 - CoreAudio playout automatically reinitializes when Bluetooth headsets switch output channel layouts.
+- In-app self-updates work directly from `/Applications/Rusty Teams.app` (or any writable `.app` folder like `~/Applications`): click **`Update v...`** in the title bar to download, verify SHA-256, swap the bundle, and relaunch.
 - Release builds in this fork are ad-hoc signed: unzip `rusty-teams-*-macos-arm64.zip`, move `Rusty Teams.app` to `/Applications`, and if Gatekeeper prompts on first launch, right-click → **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Rusty Teams.app"`).
 
 </details>
@@ -154,6 +155,7 @@ Download the latest macOS (Apple Silicon) or Windows (x64) build from [Releases]
 
 - **macOS (Apple Silicon, macOS 14+):** download `rusty-teams-*-macos-arm64.zip`, unzip it, and drag `Rusty Teams.app` into `/Applications`.
 - **Windows (x86_64):** download and run `rusty-teams-*-windows-amd64.exe`.
+- **Staying up to date:** once installed, both macOS and Windows builds automatically check for new releases and display a clickable **`Update v...`** pill in the top bar (or use **Settings → General → Check now**).
 
 For upstream Linux packages and nightlies, see [danieldaeschle/rusty-teams](https://github.com/danieldaeschle/rusty-teams/releases).
 
