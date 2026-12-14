@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -13,7 +14,7 @@ use gpui_kit::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
 
-use super::customize_reactions::{CUSTOMIZE_TOOLTIP, open_customize_reactions};
+use super::customize_reactions::open_customize_reactions;
 use super::skin_tone_choices::{tone_badge, tone_choices};
 use super::widgets::icon;
 use crate::app_state::AppState;
@@ -147,7 +148,7 @@ impl ReactionPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search emoji"));
+        let input = cx.new(|cx| InputState::new(window, cx));
         let subscription = cx.subscribe_in(&input, window, Self::on_input_event);
         let rows = picker_rows("", &recent.read(cx).glyphs());
         ReactionPicker {
@@ -201,6 +202,7 @@ impl ReactionPicker {
         self.refresh_rows(cx);
         self.input.update(cx, |state, cx| {
             state.set_value("", window, cx);
+            state.set_placeholder(tr("fun_picker.search_emoji"), window, cx);
             state.focus(window, cx);
         });
         cx.notify();
@@ -303,7 +305,9 @@ impl ReactionPicker {
                 .cursor_pointer()
                 .hover(|button| button.bg(theme::popup_hover()))
                 .child(icon(IconName::Settings, 16., theme::text_soft()))
-                .tooltip(|window, cx| Tooltip::new(CUSTOMIZE_TOOLTIP).build(window, cx))
+                .tooltip(|window, cx| {
+                    Tooltip::new(tr("reactions.customize_tooltip")).build(window, cx)
+                })
                 .on_click(cx.listener(|this, _, window, cx| this.open_customize(window, cx)))
                 .into_any_element()
         })
@@ -427,7 +431,7 @@ impl Render for ReactionPicker {
                 .justify_center()
                 .text_size(px(12.))
                 .text_color(theme::text_muted())
-                .child("No emoji found")
+                .child(tr("fun_picker.no_emoji_found"))
                 .into_any_element()
         } else {
             div()
