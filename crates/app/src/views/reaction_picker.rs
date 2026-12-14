@@ -48,10 +48,72 @@ const FALLBACK_RECENT: [&str; 16] = [
     "\u{1F9EA}",
     "\u{2615}",
 ];
-const PICKER_WIDTH: f32 = 296.;
+const PICKER_WIDTH: f32 = 304.;
 const CELL_SIZE: f32 = 32.;
+const CELL_GAP: f32 = 2.;
+const ROW_HEIGHT: f32 = CELL_SIZE + CELL_GAP;
+const LIST_HEIGHT: f32 = 248.;
 const GRID_COLUMNS: usize = 8;
-const GRID_LIMIT: usize = 32;
+const RECENT_LIMIT: usize = 16;
+const SEARCH_LIMIT: usize = 240;
+
+enum PickerRow {
+    Header(&'static str),
+    Cells(Vec<String>),
+}
+
+fn is_supported_reaction(glyph: &str) -> bool {
+    chatsvc::reaction_key(glyph).is_some()
+}
+
+fn picker_rows(query: &str, recent: &[String]) -> Vec<PickerRow> {
+    let chunked = |glyphs: Vec<String>| -> Vec<PickerRow> {
+        glyphs
+            .chunks(GRID_COLUMNS)
+            .map(|chunk| PickerRow::Cells(chunk.to_vec()))
+            .collect()
+    };
+    if !query.is_empty() {
+        let found: Vec<String> = emoji::search(query, recent, SEARCH_LIMIT)
+            .into_iter()
+            .filter(|found| is_supported_reaction(found.glyph))
+            .map(|found| found.glyph.to_owned())
+            .collect();
+        if found.is_empty() {
+            return Vec::new();
+        }
+        let mut rows = Vec::with_capacity(1 + found.len().div_ceil(GRID_COLUMNS));
+        rows.push(PickerRow::Header("Results"));
+        rows.extend(chunked(found));
+        return rows;
+    }
+    let mut recent_items: Vec<String> = recent
+        .iter()
+        .filter(|glyph| is_supported_reaction(glyph))
+        .take(RECENT_LIMIT)
+        .cloned()
+        .collect();
+    for fallback in FALLBACK_RECENT {
+        if recent_items.len() >= RECENT_LIMIT {
+            break;
+        }
+        if is_supported_reaction(fallback) && !recent_items.iter().any(|glyph| glyph == fallback) {
+            recent_items.push(fallback.to_owned());
+        }
+    }
+    let all_items: Vec<String> = emoji::glyphs()
+        .filter(|glyph| is_supported_reaction(glyph))
+        .map(str::to_owned)
+        .collect();
+    let mut rows = Vec::new();
+    if !recent_items.is_empty() {
+        rows.push(PickerRow::Header("Recently used"));
+        rows.extend(chunked(recent_items));
+    }
+    rows.push(PickerRow::Header("All reactions"));
+    rows.extend(chunked(all_items));
+    rows
+}
 
 pub type PickHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 pub type DoneHandler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -68,6 +130,8 @@ pub struct ReactionPicker {
     input: Entity<InputState>,
     query: String,
     recent: Entity<emoji::Recent>,
+    rows: Vec<PickerRow>,
+    scroll: UniformListScrollHandle,
     selected: HashSet<String>,
     target: Option<PickTarget>,
     skin_tone: u8,
@@ -85,11 +149,14 @@ impl ReactionPicker {
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search emoji"));
         let subscription = cx.subscribe_in(&input, window, Self::on_input_event);
+        let rows = picker_rows("", &recent.read(cx).glyphs());
         ReactionPicker {
             app,
             input,
             query: String::new(),
             recent,
+            rows,
+            scroll: UniformListScrollHandle::new(),
             selected: HashSet::new(),
             target: None,
             skin_tone: 0,
@@ -131,11 +198,25 @@ impl ReactionPicker {
             cx.notify();
         });
         self.query.clear();
+        self.refresh_rows(cx);
         self.input.update(cx, |state, cx| {
             state.set_value("", window, cx);
             state.focus(window, cx);
         });
         cx.notify();
+    }
+
+    fn refresh_rows(&mut self, cx: &App) {
+        let recent = self.recent.read(cx).glyphs();
+        self.rows = picker_rows(&self.query, &recent);
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    }
+
+    fn first_result(&self) -> Option<String> {
+        self.rows.iter().find_map(|row| match row {
+            PickerRow::Cells(glyphs) => glyphs.first().cloned(),
+            PickerRow::Header(_) => None,
+        })
     }
 
     fn on_input_event(
@@ -147,36 +228,20 @@ impl ReactionPicker {
     ) {
         match event {
             InputEvent::Change => {
-                self.query = input.read(cx).value().trim().to_owned();
-                cx.notify();
+                let query = input.read(cx).value().trim().to_owned();
+                if query != self.query {
+                    self.query = query;
+                    self.refresh_rows(cx);
+                    cx.notify();
+                }
             }
             InputEvent::PressEnter { .. } => {
-                if let Some(first) = self.results(cx).first().cloned() {
+                if let Some(first) = self.first_result() {
                     self.pick(&first, false, window, cx);
                 }
             }
             _ => {}
         }
-    }
-
-    fn results(&self, cx: &App) -> Vec<String> {
-        let recent = self.recent.read(cx).glyphs();
-        if self.query.is_empty() {
-            let fill = FALLBACK_RECENT
-                .iter()
-                .map(|glyph| (*glyph).to_owned())
-                .filter(|glyph| !recent.contains(glyph));
-            return recent
-                .iter()
-                .cloned()
-                .chain(fill)
-                .take(GRID_LIMIT)
-                .collect();
-        }
-        emoji::search(&self.query, &recent, GRID_LIMIT)
-            .into_iter()
-            .map(|found| found.glyph.to_owned())
-            .collect()
     }
 
     fn pick(&mut self, glyph: &str, keep_open: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -315,39 +380,79 @@ impl ReactionPicker {
                 this.pick(&picked, event.modifiers().shift, window, cx)
             }))
     }
+    fn grid_row(&self, row_index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let glyphs = match &self.rows[row_index] {
+            PickerRow::Header(title) => {
+                return div()
+                    .h(px(ROW_HEIGHT))
+                    .flex()
+                    .items_end()
+                    .pb(px(4.))
+                    .text_size(px(11.))
+                    .text_color(theme::text_muted())
+                    .child(*title)
+                    .into_any_element();
+            }
+            PickerRow::Cells(glyphs) => glyphs,
+        };
+        let cells = glyphs.iter().enumerate().map(|(col_index, glyph)| {
+            self.cell(
+                glyph.clone(),
+                row_index * GRID_COLUMNS + col_index,
+                true,
+                cx,
+            )
+        });
+        h_flex()
+            .h(px(ROW_HEIGHT))
+            .gap(px(CELL_GAP))
+            .children(cells)
+            .into_any_element()
+    }
 }
 
 impl Render for ReactionPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let results = self.results(cx);
-        let label = if self.query.is_empty() {
-            "Recently used"
-        } else if results.is_empty() {
-            "No emoji found"
-        } else {
-            "Results"
-        };
         let quick = PICKER_QUICK
             .iter()
             .enumerate()
-            .map(|(index, glyph)| self.cell((*glyph).to_owned(), 1000 + index, false, cx))
+            .map(|(index, glyph)| self.cell((*glyph).to_owned(), 100_000 + index, false, cx))
             .collect::<Vec<_>>();
-        let mut rows = Vec::new();
-        let mut row = Vec::new();
-        for (index, glyph) in results.into_iter().enumerate() {
-            row.push(self.cell(glyph, index, true, cx));
-            if row.len() == GRID_COLUMNS {
-                rows.push(h_flex().gap(px(2.)).children(std::mem::take(&mut row)));
-            }
-        }
-        if !row.is_empty() {
-            rows.push(h_flex().gap(px(2.)).children(row));
-        }
+        let body = if self.rows.is_empty() {
+            div()
+                .h(px(LIST_HEIGHT))
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(theme::text_muted())
+                .child("No emoji found")
+                .into_any_element()
+        } else {
+            div()
+                .h(px(LIST_HEIGHT))
+                .w_full()
+                .child(
+                    uniform_list(
+                        "reaction-picker-list",
+                        self.rows.len(),
+                        cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                            range
+                                .map(|index| this.grid_row(index, cx))
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .track_scroll(&self.scroll)
+                    .size_full(),
+                )
+                .into_any_element()
+        };
         v_flex()
             .w(px(PICKER_WIDTH))
             .gap(px(8.))
             .p(px(8.))
-            .child(h_flex().gap(px(2.)).children(quick))
+            .child(h_flex().gap(px(CELL_GAP)).children(quick))
             .child(
                 h_flex()
                     .gap(px(4.))
@@ -365,13 +470,53 @@ impl Render for ReactionPicker {
                     )
                     .children(self.customize_button(cx)),
             )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(theme::text_muted())
-                    .child(label),
-            )
-            .child(v_flex().gap(px(2.)).children(rows))
+            .child(body)
             .children(self.tone_menu(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PickerRow, is_supported_reaction, picker_rows};
+
+    #[test]
+    fn empty_query_shows_recently_used_and_full_supported_catalog() {
+        let rows = picker_rows("", &["\u{1F44D}".to_owned()]);
+        assert!(matches!(rows.first(), Some(PickerRow::Header("Recently used"))));
+        let all_header = rows
+            .iter()
+            .position(|row| matches!(row, PickerRow::Header("All reactions")))
+            .expect("All reactions header");
+        let all_glyphs: Vec<&str> = rows[all_header + 1..]
+            .iter()
+            .filter_map(|row| match row {
+                PickerRow::Cells(cells) => Some(cells.iter().map(String::as_str)),
+                PickerRow::Header(_) => None,
+            })
+            .flatten()
+            .collect();
+        assert!(
+            all_glyphs.len() > 1500,
+            "expected >1500 reactions, got {}",
+            all_glyphs.len()
+        );
+        assert!(all_glyphs.iter().all(|glyph| is_supported_reaction(glyph)));
+    }
+
+    #[test]
+    fn search_returns_only_supported_reactions() {
+        let rows = picker_rows("fire", &[]);
+        assert!(matches!(rows.first(), Some(PickerRow::Header("Results"))));
+        let glyphs: Vec<&str> = rows[1..]
+            .iter()
+            .filter_map(|row| match row {
+                PickerRow::Cells(cells) => Some(cells.iter().map(String::as_str)),
+                PickerRow::Header(_) => None,
+            })
+            .flatten()
+            .collect();
+        assert!(glyphs.contains(&"\u{1F525}"));
+        assert!(glyphs.iter().all(|glyph| is_supported_reaction(glyph)));
+        assert!(picker_rows("zzzznonexistentemoji", &[]).is_empty());
     }
 }
