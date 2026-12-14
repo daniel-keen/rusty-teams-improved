@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod account_session;
 mod active_appearance;
 mod active_locale;
 mod agent_direct;
@@ -24,11 +25,15 @@ mod linux_update;
 #[cfg(any(target_os = "macos", test))]
 mod mac_terminate;
 mod main_window;
+mod mermaid;
 pub mod notify;
 mod quit;
+mod reopen_view;
 mod settings;
 mod sign_out;
+mod video_player;
 mod views;
+mod window_corners;
 mod window_placement;
 
 pub use state::*;
@@ -40,10 +45,11 @@ use std::time::Duration;
 use gpui_kit::*;
 use store::Store;
 
-use crate::app_state::{AppState, Mode};
+use crate::app_state::AppState;
 use crate::call::remote_command::{
     ADMIT_ALL_FLAG, CALL_FLAG, HANG_UP_FLAG, JOIN_FLAG, RemoteCommand, UNMUTE_FLAG,
 };
+use account_session::AccountSession;
 pub use app_base::updater;
 use views::shell::{AppShell, OpenTarget, Startup, bind_keys};
 
@@ -56,10 +62,6 @@ const WINDOW_MIN_WIDTH: f32 = 640.;
 const WINDOW_MIN_HEIGHT: f32 = 480.;
 const ENDPOINT_UNREGISTER_TIMEOUT: Duration = Duration::from_millis(800);
 const SINGLE_INSTANCE_NAME: &str = "rusty-teams";
-#[cfg(windows)]
-const WEBVIEW_FOLDER: &str = "WebView2";
-#[cfg(windows)]
-const DEMO_WEBVIEW_FOLDER: &str = "rusty-teams-demo-WebView2";
 
 #[derive(Default)]
 struct Arguments {
@@ -155,50 +157,10 @@ fn parse_arguments(input: impl IntoIterator<Item = String>) -> Result<Arguments,
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
 fn data_path(name: &str) -> PathBuf {
-    store::account::project_dirs()
-        .map(|directories| directories.data_local_dir().join(name))
+    store::account::process()
+        .data_local_dir()
+        .map(|folder| folder.join(name))
         .unwrap_or_else(|| PathBuf::from(name))
-}
-
-fn transport(
-    endpoint: Option<&str>,
-    database: Option<&std::path::Path>,
-    account: &app_base::account_context::AccountContext,
-    #[cfg(windows)] sign_in_title: String,
-    #[cfg(not(windows))] store: &Arc<Store>,
-) -> Arc<dyn session::Transport> {
-    #[cfg(windows)]
-    if endpoint.is_none() {
-        let webview_folder = match account.context {
-            app_base::account_context::TeamsContext::Work => WEBVIEW_FOLDER,
-            app_base::account_context::TeamsContext::Personal => "WebView2-personal",
-        };
-        let user_data_folder = match database.and_then(std::path::Path::parent) {
-            Some(directory) => directory.join(webview_folder),
-            None => data_path(webview_folder),
-        };
-        inline_video::configure(user_data_folder.clone());
-        let transport = webview::start(webview::HostConfig {
-            user_data_folder,
-            window_title: sign_in_title,
-            log: |line| app_base::diagnostics::record(line),
-            apps: match account.context {
-                app_base::account_context::TeamsContext::Work => &session::App::ALL,
-                app_base::account_context::TeamsContext::Personal => &session::App::PERSONAL,
-            },
-        });
-        task_dialog::install_host(transport.clone());
-        return transport;
-    }
-    #[cfg(not(windows))]
-    let _ = database;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if endpoint.is_none() {
-        return linux_browser::start(store.clone(), account.context);
-    }
-    Arc::new(session::CdpTransport::new(
-        endpoint.unwrap_or(session::DEFAULT_ENDPOINT),
-    ))
 }
 
 fn main_window_options(store: &Store, cx: &App) -> WindowOptions {
@@ -212,28 +174,25 @@ fn main_window_options(store: &Store, cx: &App) -> WindowOptions {
         cx,
     );
     options.window_min_size = Some(min_size);
-    options.app_id = Some(::store::account::scoped(LINUX_APP_ID).into_owned());
+    options.app_id = Some(
+        ::store::account::process()
+            .scoped(LINUX_APP_ID)
+            .into_owned(),
+    );
     if let Some(titlebar) = options.titlebar.as_mut() {
         titlebar.title = Some(app_base::app_name().into());
     }
     options
 }
 
-const STORE_OPEN_ATTEMPTS: u32 = 20;
-const STORE_OPEN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
-
-fn open_store(path: &std::path::Path) -> Store {
-    for _ in 1..STORE_OPEN_ATTEMPTS {
-        match Store::open(path) {
-            Ok(store) => return store,
-            Err(_) => std::thread::sleep(STORE_OPEN_INTERVAL),
-        }
-    }
-    Store::open(path).expect("cache database")
-}
-
 fn main() {
     theme::configure_platform_font_rendering();
+    video_player::prepare_locale();
+    // Hidden mode of the Markdown preview: render one diagram and exit, before any app setup.
+    let mut raw = std::env::args().skip(1);
+    if raw.next().as_deref() == Some(mermaid::RENDER_FLAG) {
+        mermaid::run_child(raw.next().as_deref() == Some(mermaid::DARK_ARGUMENT));
+    }
     let arguments = match parse_arguments(std::env::args().skip(1)) {
         Ok(arguments) => arguments,
         Err(error) => {
@@ -250,14 +209,16 @@ fn main() {
     let folder_move = (!arguments.demo
         && arguments.database.is_none()
         && std::env::var_os(updater::RELAUNCH_ENV).is_none()
-        && !single_instance::is_running(&store::account::scoped(SINGLE_INSTANCE_NAME)))
-    .then(store::account::move_legacy_folders);
+        && !single_instance::is_running(&store::account::process().scoped(SINGLE_INSTANCE_NAME)))
+    .then(|| store::account::process().move_legacy_folders());
     session::ensure_crypto_provider();
     app_base::version::set_build_version(VERSION_MARKER.trim_start_matches("teams-build:"));
-    if let Some(key) = option_env!("TEAMS_RELEASE_PUBLIC_KEY").filter(|key| !key.is_empty())
-        && let Err(error) = app_base::release_signature::set_public_keys(key)
-    {
-        log::error!("release public key unusable, updates stay off: {error}");
+    if let Some(key) = option_env!("TEAMS_RELEASE_PUBLIC_KEY").filter(|key| !key.is_empty()) {
+        if let Err(error) = app_base::release_signature::set_public_keys(key) {
+            log::error!("release public key unusable, updates stay off: {error}");
+        }
+    } else {
+        log::info!("no release verification key: updates open the release page only");
     }
     if let Some(tag) = option_env!("TEAMS_RELEASE_TAG") {
         app_base::version::set_release_tag(tag);
@@ -280,6 +241,7 @@ fn main() {
     store::report_slow_locks_to(|message| diagnostics::record(message));
     #[cfg(target_os = "linux")]
     app_base::linux_fonts::hide_system_color_emoji();
+    let account = store::account::process().clone();
     let mut sign_out_notice = None;
     if !arguments.demo && arguments.database.is_none() {
         let relaunch_value = std::env::var(updater::RELAUNCH_ENV).ok();
@@ -293,89 +255,19 @@ fn main() {
             .map(RemoteCommand::encode)
             .unwrap_or_default();
         if single_instance::claim(
-            &store::account::scoped(SINGLE_INSTANCE_NAME),
+            &store::account::process().scoped(SINGLE_INSTANCE_NAME),
             relaunched,
             &command,
         ) == single_instance::Claim::Forwarded
         {
             return;
         }
-        sign_out_notice = sign_out::finish_pending();
+        sign_out_notice = sign_out::finish_pending(&account);
     }
     #[cfg(any(windows, target_os = "linux"))]
     updater::clean_up_old_binary();
-    // Cold start (ADR 0031): if there is neither a persisted account context nor an existing
-    // Work browser profile (WebView2 folder on Windows, managed Chromium on Linux/macOS), ask
-    // for an email before opening any browser/backend.
-    let mut needs_email_prompt = false;
-    let account = if arguments.demo {
-        app_base::account_context::AccountContext {
-            context: if arguments.demo_personal {
-                app_base::account_context::TeamsContext::Personal
-            } else {
-                app_base::account_context::TeamsContext::Work
-            },
-            account_key: String::new(),
-        }
-    } else if arguments.personal {
-        app_base::account_context::adopt_personal("")
-    } else if arguments.endpoint.is_some() {
-        // `--endpoint` drives a browser the app does not manage, so there is no profile of
-        // ours to migrate from: assume work rather than ask for an email an upgrade cannot
-        // answer (ADR 0031).
-        app_base::account_context::load_or_assume_work_for_external_endpoint()
-    } else {
-        match app_base::account_context::load_or_detect_existing() {
-            Some(account) => account,
-            None => {
-                needs_email_prompt = true;
-                app_base::account_context::AccountContext::default()
-            }
-        }
-    };
-    let mode = Mode {
-        demo: arguments.demo,
-        read_only: arguments.read_only,
-        demo_sync: arguments.demo_sync,
-        context: account.context,
-        needs_email_prompt,
-    };
-    #[cfg(windows)]
-    if arguments.demo {
-        inline_video::configure(
-            std::env::temp_dir().join(&*store::account::scoped(DEMO_WEBVIEW_FOLDER)),
-        );
-    }
-    let orgs = if arguments.demo
-        || matches!(
-            account.context,
-            app_base::account_context::TeamsContext::Personal
-        ) {
-        app_base::orgs::Orgs::default()
-    } else {
-        app_base::orgs::Orgs::path()
-            .map(|path| app_base::orgs::Orgs::load(&path))
-            .unwrap_or_default()
-    };
-    let store = if arguments.demo {
-        let store = Store::open_in_memory().expect("in-memory store");
-        if arguments.demo_personal {
-            demo::seed_personal(&store);
-        } else {
-            demo::seed(&store);
-        }
-        store
-    } else {
-        let path = arguments.database.clone().unwrap_or_else(|| {
-            let file = match account.context {
-                app_base::account_context::TeamsContext::Personal => account.database_file_name(),
-                app_base::account_context::TeamsContext::Work => orgs.database_file(),
-            };
-            data_path(&file)
-        });
-        open_store(&path)
-    };
-    let store = Arc::new(store);
+    let mut session = AccountSession::open(account, &arguments);
+    let store = session.store.clone();
     let stored_diag = store
         .meta(diagnostics::DIAGNOSTICS_SETTING_KEY)
         .ok()
@@ -390,71 +282,34 @@ fn main() {
         crate::data::me(&store).is_some(),
         call_reports,
     );
-    #[cfg(windows)]
-    let sign_in_title = format!(
-        "{} - {}",
-        app_base::app_name(),
-        app_base::ui_locale::tr("auth.sign_in")
-    );
     let user_input = user_activity::UserInput::new();
-    // No browser/backend while the cold-start email prompt is up: nothing is known yet about
-    // which path (work/personal) to even try (ADR 0031).
-    let receiver = (!arguments.demo && !needs_email_prompt).then(|| {
-        let (ui_events, ui_receiver) = tokio::sync::mpsc::unbounded_channel();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if orgs.active_guest().is_none() {
-            linux_browser::close_guest_logins_on_start(
-                orgs.list
-                    .iter()
-                    .filter(|org| org.guest)
-                    .map(|org| org.id.clone())
-                    .collect(),
-            );
-        }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            linux_browser::attach_ui_events(ui_events.clone());
-            // Lets app-state's relaunch (switch to personal, switch account) stop Chrome/Firefox
-            // first, without app-state depending on this platform-only module (ADR 0031).
-            state::browser_control::set_stop_hook(linux_browser::stop);
-        }
-        #[cfg(windows)]
-        let transport = transport(
-            arguments.endpoint.as_deref(),
-            arguments.database.as_deref(),
-            &account,
-            sign_in_title.clone(),
-        );
-        #[cfg(not(windows))]
-        let transport = transport(
-            arguments.endpoint.as_deref(),
-            arguments.database.as_deref(),
-            &account,
-            &store,
-        );
-        let activity = user_activity::track(user_input.clone());
-        let guest_tenant = orgs.active_guest().map(|org| org.id.clone());
-        let mut backend_events = backend::start_with_context(
-            store.clone(),
-            transport,
-            !arguments.read_only && mode.capabilities().work_presence,
-            activity,
-            guest_tenant,
-            arguments.refused_org.clone(),
-            account.context,
-        );
-        app_base::runtime::handle().spawn(async move {
-            while let Some(event) = backend_events.recv().await {
-                if ui_events.send(event).is_err() {
-                    break;
-                }
-            }
-        });
-        ui_receiver
-    });
+    #[cfg(windows)]
+    session.start(
+        &arguments,
+        &user_input,
+        format!(
+            "{} - {}",
+            app_base::app_name(),
+            app_base::ui_locale::tr("auth.sign_in")
+        ),
+    );
+    #[cfg(not(windows))]
+    session.start(&arguments, &user_input);
+    let mode = session.mode;
+    let presence = session.presence();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let browser = session.browser();
 
+    #[cfg(target_os = "linux")]
+    let browser_on_exit = browser.clone();
     let startup_zoom = appearance::load(&store).zoom;
-    let platform = zoom::wrap(gpui_kit::platform::current_platform(false), startup_zoom);
+    let platform = zoom::wrap(
+        gpui_kit::platform::current_platform(false),
+        startup_zoom,
+        ::store::account::process()
+            .scoped(LINUX_APP_ID)
+            .into_owned(),
+    );
     let mut application = Application::with_platform(platform);
     if let Ok(http_client) = reqwest_client::ReqwestClient::user_agent(HTTP_USER_AGENT) {
         application = application.with_http_client(Arc::new(http_client));
@@ -475,7 +330,9 @@ fn main() {
         .with_assets(app_base::assets::AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            cx.on_app_quit(|cx| {
+            #[cfg(target_os = "macos")]
+            let browser_on_quit = browser.clone();
+            cx.on_app_quit(move |cx| {
                 // The process ends after this: a call report still waiting for its
                 // diagnostics or for the writer task is written now, or it is lost.
                 if let Some(state) = cx.try_global::<crate::app_state::AppHandle>() {
@@ -485,7 +342,9 @@ fn main() {
                 // On macOS `run` never returns (NSApp terminates the process), so the
                 // cleanup after it never runs. Stop the managed Chrome here instead.
                 #[cfg(target_os = "macos")]
-                linux_browser::stop();
+                if let Some(browser) = &browser_on_quit {
+                    browser.stop();
+                }
                 updater::exit_after_grace();
                 async {}
             })
@@ -496,16 +355,25 @@ fn main() {
             if !mode.demo {
                 active_appearance::show_app_icon_on_desktop(cx);
             }
+            // Linux desktops round their windows; the frame here is drawn by the app.
+            #[cfg(target_os = "linux")]
+            cx.set_global(gpui_kit::component::WindowCornerRadius(px(
+                window_corners::window_corner_radius(),
+            )));
+            // Window buttons draw their glyphs at the icon theme's weight, read in the background.
+            #[cfg(target_os = "linux")]
+            gpui_kit::component::preload_window_controls();
             active_locale::install(&store, cx);
             theme::apply(cx);
             #[cfg(target_os = "macos")]
             app_menu::bind_keys(cx);
             bind_keys(cx);
+            let mut events = None;
             let state = cx.new(|_| {
                 let mut state = AppState::new(store, mode);
                 state.start_on_channels = arguments.channels_tab;
-                state.orgs = orgs;
                 state.refused_org = arguments.refused_org.clone();
+                events = session.connect(&mut state);
                 state
             });
             if let Some(key) = sign_out_notice {
@@ -526,26 +394,8 @@ fn main() {
             if arguments.demo {
                 demo::start_session(&state, cx);
             }
-            if let Some(mut receiver) = receiver {
-                let state = state.clone();
-                cx.spawn(async move |cx| {
-                    while let Some(event) = receiver.recv().await {
-                        let kind = event.kind();
-                        let started = std::time::Instant::now();
-                        #[cfg(any(target_os = "linux", target_os = "macos"))]
-                        linux_browser::note_backend_event(&event);
-                        #[cfg(any(target_os = "linux", target_os = "macos"))]
-                        if let backend::BackendEvent::GuestOrgRefused(tenant_id) = &event
-                            && !state.read_with(cx, |state, _| state.call.is_some())
-                            && linux_browser::request_guest_sign_in(tenant_id)
-                        {
-                            continue;
-                        }
-                        state.update(cx, |state, cx| state.apply(event, cx));
-                        app_base::diagnostics::record_if_slow(&kind, started.elapsed());
-                    }
-                })
-                .detach();
+            if let Some(events) = events {
+                events.forward(state.clone(), cx);
             }
 
             // The main window decides when to quit (see `main_window`): closing it into
@@ -608,9 +458,11 @@ fn main() {
             })
             .detach();
         });
-    presence_link::unregister_on_exit(ENDPOINT_UNREGISTER_TIMEOUT);
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    linux_browser::stop();
+    presence.on_exit(ENDPOINT_UNREGISTER_TIMEOUT);
+    #[cfg(target_os = "linux")]
+    if let Some(browser) = browser_on_exit {
+        browser.stop();
+    }
     #[cfg(windows)]
     updater::exit_now();
 }

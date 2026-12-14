@@ -70,6 +70,11 @@ pub fn hosted_content_image_url(graph_url: &str) -> Option<String> {
         .map(String::from)
 }
 
+/// Teams web fetches an image pasted from another site through this proxy, then uploads it.
+pub fn image_proxy_url(url: &str) -> String {
+    format!("{URLP_BASE}/image/original?url={}", encode(url))
+}
+
 /// An AMS object view (`https://*.asm.skype.com/v1/objects/...`), the inline images of chat service messages.
 pub fn is_ams_image_url(url: &str) -> bool {
     trusted_ams_image_url(url).is_some()
@@ -439,6 +444,14 @@ mod tests {
         ] {
             assert!(!is_link_image_url(bypass), "{bypass}");
         }
+    }
+
+    #[test]
+    fn a_card_image_behind_the_url_proxy_is_a_link_image() {
+        // A Forms poll result card points its percentage bars at the Teams URL proxy.
+        assert!(is_link_image_url(
+            "https://eu-prod.asyncgw.teams.microsoft.com/urlp/v1/url/content?url=https%3A%2F%2Fforms.office.com%2Fimages%2Fpercentagebar.png&v=1"
+        ));
     }
 
     #[test]

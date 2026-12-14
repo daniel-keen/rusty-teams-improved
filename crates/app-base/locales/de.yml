@@ -101,7 +101,6 @@ settings:
     language: SPRACHE
     regional_format: REGIONALES FORMAT
     theme: DESIGN
-    app_icon: APP-SYMBOL
     appearance_and_sound: DARSTELLUNG UND TON
     sound: TON
   calendar:
@@ -195,6 +194,8 @@ settings:
   general:
     auto_start: Teams automatisch starten
     open_in_background: Anwendung im Hintergrund starten
+    reopen_last_view: "Dort weitermachen, wo Sie aufgehört haben"
+    reopen_last_view_detail: "Öffnet beim Start den letzten Chat, Kanal oder die letzte Ansicht. Aus startet im Chat. Gilt nur für diese Organisation"
     show_in_tray: Symbol im Infobereich anzeigen
     show_in_tray_detail: In der macOS-Menüleiste oder im Infobereich der Taskleiste. Ohne Symbol beendet das Schliessen des Fensters die App
     close_to_tray: Beim Schliessen Anwendung weiterlaufen lassen
@@ -250,9 +251,6 @@ settings:
     theme_light: Hell
     theme_dark: Dunkel
     theme_high_contrast: Hoher Kontrast
-    app_icon: App-Symbol
-    app_icon_detail_windows: "In Titelleiste, Taskleiste und Infobereich. Angeheftete Verknüpfungen behalten das Symbol der .exe"
-    app_icon_detail: "In Titelleiste, Taskleiste und Infobereich"
     language:
       title: Sprache
       detail: Sprache für Rusty Teams und Steuerelemente
@@ -350,6 +348,16 @@ notify:
   video: Video
   join: Teilnehmen
   snooze: Schlummern
+  reply_placeholder: Antworten ...
+  mention: Erwähnung
+  new_count: "%{count} neu"
+  hint_send: senden
+  hint_new_line: neue Zeile
+  hint_close: schliessen
+  sent_to: "Gesendet an %{name}"
+  could_not_send: Senden fehlgeschlagen
+  hide_all: Alle ausblenden
+  more_waiting: "%{count} weitere warten"
 install:
   title: Rusty Teams installieren?
   body: "Rusty Teams nach %{folder} legen und ins Anwendungsmenü aufnehmen?"
@@ -552,6 +560,12 @@ calls:
     details: Details
     details_placeholder: Details hinzufügen
     teams_link_added: Teams-Besprechungslink wird hinzugefügt
+    show_as: Anzeigen als
+    show_as_free: Frei
+    show_as_working_elsewhere: An anderem Ort tätig
+    show_as_tentative: Mit Vorbehalt
+    show_as_busy: Gebucht
+    show_as_out_of_office: Abwesend
 calendar:
   peek:
     all_day: Ganztägig
@@ -667,6 +681,14 @@ agents:
     start: Starten
     message_placeholder: Nachricht zum Senden eingeben
     chat_invisible: Agents sehen diesen Chat noch nicht.
+    extra_placeholder: "z. B. nur das Backend, nach Abschluss einen PR öffnen"
+    action_default: Standard der Aktion
+    from_session: aus der Sitzung
+    other_distro: Dieser Ordner liegt in einer anderen WSL-Distribution als der Agent
+  panel:
+    empty: Noch keine Agent-Läufe. Zeigen Sie auf eine Nachricht und klicken Sie auf die Roboter-Schaltfläche.
+    running: Läuft
+    show: Anzeigen
   settings:
     note: "Agents erhalten die Nachricht, den Absender und bis zu 20 frühere Nachrichten. Ohne Sie wird nichts an Teams gesendet."
     on_this_computer: AUF DIESEM COMPUTER
@@ -680,6 +702,16 @@ agents:
     new_action: Neue Aktion
     custom_agent: Eigener Agent
     unknown_agent: Unbekannter Agent
+  run:
+    open_session: Sitzung öffnen
+    log: Protokoll
+    failed: Fehlgeschlagen
+    stopped: Gestoppt
+    no_output: Keine Ausgabe
+    no_steps: Noch keine Schritte
+  toast:
+    open_chat: Chat öffnen
+    review: Prüfen
 auth:
   sign_in: Anmelden
   splash:
@@ -713,8 +745,12 @@ auth:
     checking: Wird geprüft…
 shell:
   settings_and_more: Einstellungen und mehr
+  search_hint: Chats, Personen und Kanäle durchsuchen
+  restart_to_update: Zum Aktualisieren neu starten
+  restarting: Wird neu gestartet...
 status_menu:
   guest_org: "%{name} (Gast)"
+  org_sign_in: Bei dieser Organisation ist ein Problem aufgetreten. Wechseln Sie zu dieser Organisation, um weitere Informationen zu erhalten.
   view_account: Konto anzeigen
   sign_out: "Abmelden"
   switch_account: Konto wechseln
@@ -789,6 +825,11 @@ sidebar:
     mentions_empty: "Noch keine Erwähnungen. Wenn Sie jemand @erwähnt, erscheint es hier."
     drafts_empty: "Keine Entwürfe. Begonnene, aber nicht gesendete Nachrichten erscheinen hier."
     saved_empty: Keine gespeicherten Nachrichten. Nutzen Sie «Nachricht speichern» im …-Menü einer Nachricht.
+  favorites: Favoriten
+  other_chats: Weitere Chats
+  empty_folder: Leer. Chats hierher ziehen.
+  message_deleted: Nachricht gelöscht
+  chat_message_deleted: Diese Nachricht wurde gelöscht
 shortcuts:
   title: Tastenkürzel
   group:
@@ -833,3 +874,94 @@ text_viewer:
   open_in_browser: Im Browser öffnen
   cant_preview: Für diese Datei gibt es keine Vorschau.
   failed: "Die Datei konnte nicht geladen werden: %{detail}"
+  preview: Vorschau
+  diagram_failed: Das Diagramm konnte nicht dargestellt werden
+  block_too_large: Dieser Block ist zu gross für die Vorschau.
+  over_limit: Vorschaulimit überschritten.
+  external_image_blocked: Externes Bild blockiert. Bitte verwende ein Bild aus demselben Mandanten.
+video_viewer:
+  open_externally: Extern öffnen
+  full_screen: "Vollbild (F11)"
+  close: "Schliessen (Esc)"
+  play: "Wiedergeben (Leertaste)"
+  pause: "Pausieren (Leertaste)"
+  replay: "Erneut wiedergeben (Leertaste)"
+  mute: "Stummschalten (M)"
+  unmute: "Stummschaltung aufheben (M)"
+  failed: "Das Video konnte nicht wiedergegeben werden: %{detail}"
+group_picture:
+  change_picture: Bild ändern
+  wrong_type: Wähle ein PNG- oder JPEG-Bild.
+  too_large: Wähle ein Bild unter 4 MB.
+  unreadable: Dieses Bild kann nicht verwendet werden. Wähle ein anderes.
+  in_flight: Das Gruppenbild wird noch geändert. Versuche es gleich noch einmal.
+translation:
+  translate: Übersetzen
+  never: "%{language} nie übersetzen"
+  working: Wird übersetzt...
+  failed: Übersetzung fehlgeschlagen.
+  showing_original: Original wird angezeigt
+  translated_from: "Übersetzt aus %{language}"
+  translated: Übersetzt
+  see_translation: Übersetzung anzeigen
+  see_original: Original anzeigen
+conversation:
+  tab:
+    posts: Beiträge
+    shared: Geteilt
+    chat: Chat
+    recap: Zusammenfassung
+  details:
+    open_channel: Kanaldetails öffnen
+    close_channel: Kanaldetails schliessen
+    open_chat: Chatdetails öffnen
+    close_chat: Chatdetails schliessen
+    in_this_chat: In diesem Chat
+    people: Personen
+    pinned: Angeheftet
+    see_all: Alle anzeigen
+    see_all_pinned: Alle angehefteten Beiträge anzeigen
+    see_all_shared: Alle geteilten Dateien anzeigen
+    see_all_people: Alle Personen in diesem Chat anzeigen
+    back: Zurück
+    pinned_post: Angehefteter Beitrag
+  header:
+    back_to_channel: Zurück zum Kanal
+    conversation: Unterhaltung
+    not_up_to_date: Nicht aktuell
+    loading_message: Nachricht wird geladen ...
+    taking_longer: Dauert länger als üblich ...
+    loading_messages: Nachrichten werden geladen ...
+  pin:
+    fallback: Angeheftete Nachricht
+    unpin_for_everyone: Für alle lösen
+    position: "%{position} von %{total}"
+  deleted_tombstone: Diese Nachricht wurde gelöscht.
+  undo_delete: Rückgängig
+  older_failed: Ältere Nachrichten konnten nicht geladen werden
+proposal:
+  send_and_allow: Senden und erlauben für
+  free_writing: "%{agent} schreibt hier bis %{time} ohne Prüfung"
+  just_now: gerade eben
+  minutes_ago: "vor %{count} Min."
+  hours_ago: "vor %{count} Std."
+  days_ago: "vor %{count} Tg."
+  proposes_post: "%{agent} schlägt einen Beitrag vor"
+  proposes_reply: "%{agent} schlägt eine Antwort vor"
+  outdated: "Die Antwort von %{agent} ist veraltet - Sie haben um %{time} geantwortet"
+  could_not_send: "Senden fehlgeschlagen - %{reason}"
+  mentions: "Erwähnungen: %{names}"
+  edit: Bearbeiten
+  discard: Verwerfen
+composer:
+  emoji_gifs_stickers: "Emoji, GIFs und Sticker"
+  placeholder: Nachricht eingeben
+  message_to: "Nachricht an %{name}"
+  reply_in_thread: Im Thread antworten
+typing:
+  one_on_one: schreibt...
+  named: "%{name} schreibt..."
+  many: "%{count} Personen schreiben..."
+  tooltip_one: "%{name} schreibt"
+  tooltip_two: "%{first} und %{second} schreiben"
+  tooltip_many: Schreiben gerade

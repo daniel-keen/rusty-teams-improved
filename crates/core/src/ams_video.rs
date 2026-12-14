@@ -2,6 +2,7 @@
 
 use scraper::ElementRef;
 
+const OBJECTS_PREFIX: &str = "/v1/objects/";
 const VIDEO_VIEW: &str = "/views/video";
 const THUMBNAIL_VIEW: &str = "/views/thumbnail";
 const VIDEO_VIEWS: [&str; 4] = [
@@ -12,24 +13,30 @@ const VIDEO_VIEWS: [&str; 4] = [
 ];
 
 fn clean_ams_url(src: &str) -> Option<String> {
+    if src.trim() != src {
+        return None;
+    }
     let decoded = chatsvc::hosted_content_image_url(src);
     let url = decoded.as_deref().unwrap_or(src);
-    let clean = url.split(['?', '#']).next()?.trim_end_matches('/');
-    chatsvc::is_ams_object_url(clean).then(|| clean.to_owned())
+    if url.contains(['?', '#']) || !chatsvc::is_ams_object_url(url) {
+        return None;
+    }
+    Some(url.trim_end_matches('/').to_owned())
 }
 
 /// The thumbnail view of the AMS video clip at `src` (plain AMS URL on `asm.skype.com` or `asyncgw`,
 /// bare `/v1/objects/{id}` URI, or Graph `hostedContents` wrapper).
 pub fn video_thumbnail_url(src: &str) -> Option<String> {
     let clean = clean_ams_url(src)?;
-    if let Some(object) = VIDEO_VIEWS
-        .iter()
-        .find_map(|view| clean.strip_suffix(view))
-    {
-        return Some(format!("{object}{THUMBNAIL_VIEW}"));
+    let parsed = url::Url::parse(&clean).ok()?;
+    let after_objects = parsed.path().strip_prefix(OBJECTS_PREFIX)?;
+    for view in VIDEO_VIEWS {
+        if let Some(id) = after_objects.strip_suffix(view) {
+            let object = parsed.as_str().strip_suffix(view)?;
+            return (!id.is_empty() && !id.contains('/')).then(|| format!("{object}{THUMBNAIL_VIEW}"));
+        }
     }
     // A bare AMS object URI like `https://.../v1/objects/0-eus-d1-abc` (from `<URIObject uri="...">`).
-    let (_, after_objects) = clean.split_once("/v1/objects/")?;
     (!after_objects.is_empty() && !after_objects.contains('/'))
         .then(|| format!("{clean}{THUMBNAIL_VIEW}"))
 }
@@ -37,8 +44,13 @@ pub fn video_thumbnail_url(src: &str) -> Option<String> {
 /// The clip behind a thumbnail from [`video_thumbnail_url`].
 pub fn thumbnail_video_url(url: &str) -> Option<String> {
     let clean = clean_ams_url(url)?;
-    let object = clean.strip_suffix(THUMBNAIL_VIEW)?;
-    Some(format!("{object}{VIDEO_VIEW}"))
+    let parsed = url::Url::parse(&clean).ok()?;
+    let id = parsed
+        .path()
+        .strip_prefix(OBJECTS_PREFIX)?
+        .strip_suffix(THUMBNAIL_VIEW)?;
+    let object = parsed.as_str().strip_suffix(THUMBNAIL_VIEW)?;
+    (!id.is_empty() && !id.contains('/')).then(|| format!("{object}{VIDEO_VIEW}"))
 }
 
 fn non_empty_attr<'a>(element: ElementRef<'a>, name: &str) -> Option<&'a str> {
@@ -181,10 +193,6 @@ mod tests {
             assert_eq!(thumbnail_video_url(&expected_thumb).as_deref(), Some(clip));
         }
         assert_eq!(
-            video_thumbnail_url(&format!("{ASYNCGW_CLIP}?v=1")).as_deref(),
-            Some("https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d4-xyz/views/thumbnail")
-        );
-        assert_eq!(
             video_thumbnail_url(
                 "https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-eus-d4-xyz/views/video_mp4"
             )
@@ -247,5 +255,60 @@ mod tests {
             .find(|el| el.value().name() == "uriobject")
             .unwrap();
         assert!(!is_video_uri_object(recording));
+    }
+
+    const GATEWAY_CLIP: &str =
+        "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/0-weu-d1-clip/views/video";
+    const GATEWAY_THUMBNAIL: &str =
+        "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/0-weu-d1-clip/views/thumbnail";
+
+    #[test]
+    fn a_teams_gateway_clip_is_shown_by_its_thumbnail_and_played_from_it() {
+        assert_eq!(
+            video_thumbnail_url(GATEWAY_CLIP).as_deref(),
+            Some(GATEWAY_THUMBNAIL)
+        );
+        assert_eq!(
+            thumbnail_video_url(GATEWAY_THUMBNAIL).as_deref(),
+            Some(GATEWAY_CLIP)
+        );
+    }
+
+    #[test]
+    fn a_view_name_in_a_query_or_fragment_is_not_a_clip() {
+        for src in [
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/a?x=/views/video",
+            "https://eu-api.asm.skype.com/v1/objects/a?x=/views/video",
+            "https://eu-api.asm.skype.com/v1/objects/a#/views/video",
+        ] {
+            assert_eq!(video_thumbnail_url(src), None, "{src}");
+        }
+        for url in [
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/a#/views/thumbnail",
+            "https://eu-api.asm.skype.com/v1/objects/a?x=/views/thumbnail",
+            "https://eu-api.asm.skype.com/v1/objects/a#/views/thumbnail",
+        ] {
+            assert_eq!(thumbnail_video_url(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn malformed_object_paths_and_padded_urls_are_rejected() {
+        for src in [
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/views/video",
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects//views/video",
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/a/b/views/video",
+            " https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/a/views/video",
+        ] {
+            assert_eq!(video_thumbnail_url(src), None, "{src}");
+        }
+        for url in [
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/views/thumbnail",
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects//views/thumbnail",
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/a/b/views/thumbnail",
+            " https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/a/views/thumbnail",
+        ] {
+            assert_eq!(thumbnail_video_url(url), None, "{url}");
+        }
     }
 }

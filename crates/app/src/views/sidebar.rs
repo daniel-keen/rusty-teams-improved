@@ -39,13 +39,14 @@ use crate::i18n::{tr, tr_args};
 use crate::local_previews::LocalPreview;
 use crate::notice::truncated;
 use crate::sidebar_model::{
-    AvatarSpec, ChannelOrderInput, ChatItem, DELETED_CHAT_PREVIEW, EMPTY_FOLDER_HINT, MentionBadge,
-    NameStyle, NameWeight, Preview, Section, SectionInput, SectionKind, Step, build_sections,
-    channel_badge, channel_name_style, channel_shown, channel_shows_unread,
+    AvatarSpec, ChannelOrderInput, ChatItem, MentionBadge, NameStyle, NameWeight, Preview, Section,
+    SectionInput, SectionKind, Step, build_sections, channel_badge, channel_name_style,
+    channel_shown, channel_shows_unread, chat_name_style, deleted_chat_preview, empty_folder_hint,
     older_chats_trigger_resets, step_id, team_badge, team_channel_rows, team_hoisted,
     team_name_style, visible_channel_ids, wants_older_chats,
 };
 use crate::theme;
+use app_ui_kit::render::elements::emoji_label;
 use gpui_kit::component::input::InputState;
 
 pub(crate) mod channel_filter_bar;
@@ -74,6 +75,15 @@ const QUICK_VIEWS: [(QuickView, &str); 3] = [
     (QuickView::Drafts, "edit_note"),
     (QuickView::Saved, "bookmark"),
 ];
+
+fn quick_view_button_id(view: QuickView) -> SharedString {
+    SharedString::from(format!("quick-view-{view:?}"))
+}
+
+fn quick_view_selector(view: QuickView) -> String {
+    format!("quick-view/{view:?}")
+}
+
 const HINT_HEIGHT: f32 = 26.;
 const SEE_MORE_HEIGHT: f32 = 28.;
 const FALLBACK_VIEWPORT: f32 = 900.;
@@ -124,6 +134,31 @@ impl SidebarTab {
             SidebarTab::Calls => tr("rail.calls"),
             SidebarTab::Agents => tr("rail.agents"),
         }
+    }
+
+    /// The name a saved view uses for this tab.
+    pub fn key(self) -> &'static str {
+        match self {
+            SidebarTab::Activity => "activity",
+            SidebarTab::Chats => "chats",
+            SidebarTab::Channels => "channels",
+            SidebarTab::Calendar => "calendar",
+            SidebarTab::Calls => "calls",
+            SidebarTab::Agents => "agents",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [
+            SidebarTab::Activity,
+            SidebarTab::Chats,
+            SidebarTab::Channels,
+            SidebarTab::Calendar,
+            SidebarTab::Calls,
+            SidebarTab::Agents,
+        ]
+        .into_iter()
+        .find(|tab| tab.key() == key)
     }
 }
 
@@ -382,7 +417,7 @@ pub struct SidebarView {
 fn preview_text(preview: &Preview) -> Option<(String, bool)> {
     match preview {
         Preview::Empty => None,
-        Preview::Deleted => Some((DELETED_CHAT_PREVIEW.to_owned(), true)),
+        Preview::Deleted => Some((deleted_chat_preview(), true)),
         Preview::Event(text) => Some((text.clone(), true)),
         Preview::Typing(text) => Some((text.clone(), true)),
         Preview::Text {
@@ -542,17 +577,34 @@ impl SidebarView {
         self.open_tab(SidebarTab::Agents, cx);
     }
 
+    pub fn tab_available(&self, tab: SidebarTab, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        match tab {
+            SidebarTab::Agents => crate::agents::agents_enabled(cx),
+            SidebarTab::Calendar => state.calendar_available(),
+            SidebarTab::Channels => state.mode.capabilities().teams_and_channels,
+            SidebarTab::Calls => state.mode.capabilities().calls(),
+            SidebarTab::Activity | SidebarTab::Chats => true,
+        }
+    }
+
+    /// Shows the tab of the last run. [`Self::enter_tab`] follows once the user sees the window.
+    /// `hidden_selection` is the conversation to open when the user goes back to its tab.
+    pub fn restore_tab(
+        &mut self,
+        tab: SidebarTab,
+        hidden_selection: Option<&Selection>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tab = tab;
+        if let Some(selection) = hidden_selection {
+            self.last_views.remember(selection);
+        }
+        cx.notify();
+    }
+
     pub fn open_tab(&mut self, tab: SidebarTab, cx: &mut Context<Self>) {
-        if tab == SidebarTab::Agents && !crate::agents::agents_enabled(cx) {
-            return;
-        }
-        if tab == SidebarTab::Calendar && !self.state.read(cx).calendar_available() {
-            return;
-        }
-        let caps = self.state.read(cx).mode.capabilities();
-        if (tab == SidebarTab::Channels && !caps.teams_and_channels)
-            || (tab == SidebarTab::Calls && !caps.calls())
-        {
+        if !self.tab_available(tab, cx) {
             return;
         }
         let changed = self.tab != tab;
@@ -564,7 +616,12 @@ impl SidebarView {
             self.restore_last_view(tab, cx);
             cx.emit(SidebarEvent::TabChanged);
         }
-        match tab {
+        self.enter_tab(cx);
+    }
+
+    /// What opening the current tab does besides showing it.
+    pub fn enter_tab(&mut self, cx: &mut Context<Self>) {
+        match self.tab {
             SidebarTab::Calls => self.state.update(cx, |state, cx| {
                 state.refresh_call_history(cx);
                 state.refresh_calendar(cx);
@@ -879,7 +936,11 @@ impl SidebarView {
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::text_soft())
-                    .child(section.name.clone()),
+                    .child(emoji_label(
+                        section.name.clone().into(),
+                        FontWeight::SEMIBOLD,
+                        theme::text_soft(),
+                    )),
             )
             .when(section.collapsed && section.unread_chats > 0, |header| {
                 header.child(count_badge(section.unread_chats, false))
@@ -900,7 +961,7 @@ impl SidebarView {
                 state.quick_view,
             )
         };
-        let header = h_flex()
+        let mut header = h_flex()
             .id(QUICK_VIEWS_SECTION_ID)
             .h(px(SECTION_HEIGHT))
             .flex_none()
@@ -928,12 +989,18 @@ impl SidebarView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::text_soft())
                     .child(tr("sidebar.quick_views")),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.toggle_collapsed(QUICK_VIEWS_SECTION_ID, cx)
-                });
-            }));
+            );
+        if collapsed {
+            for (view, glyph) in QUICK_VIEWS {
+                header =
+                    header.child(self.quick_view_shortcut(view, glyph, open_view == Some(view)));
+            }
+        }
+        let header = header.on_click(cx.listener(|this, _, _, cx| {
+            this.state.update(cx, |state, cx| {
+                state.toggle_collapsed(QUICK_VIEWS_SECTION_ID, cx)
+            });
+        }));
         let mut section = v_flex().w_full().child(header);
         let mut height = SECTION_GAP + SECTION_HEIGHT;
         if !collapsed {
@@ -946,6 +1013,31 @@ impl SidebarView {
         (section, height)
     }
 
+    fn quick_view_shortcut(
+        &self,
+        view: QuickView,
+        glyph: &'static str,
+        selected: bool,
+    ) -> impl IntoElement {
+        let state = self.state.clone();
+        let label = view.title();
+        Button::new(quick_view_button_id(view))
+            .ghost()
+            .h(px(QUICK_ROW_HEIGHT - 8.))
+            .rounded(px(6.))
+            .flex_none()
+            .debug_selector(move || quick_view_selector(view))
+            .accessibility_label(label.clone())
+            .tooltip(label.clone())
+            .toggled(selected)
+            .when(selected, |button| button.bg(theme::surface_raised()))
+            .child(symbol(glyph, QUICK_ICON_SIZE, theme::text_soft()))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                state.update(cx, |state, cx| state.open_quick_view(view, cx));
+            })
+    }
+
     fn quick_view_row(
         &self,
         view: QuickView,
@@ -954,8 +1046,8 @@ impl SidebarView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         h_flex()
-            .id(SharedString::from(format!("quick-view-{}", view.title())))
-            .debug_selector(move || format!("quick-view/{}", view.title()))
+            .id(quick_view_button_id(view))
+            .debug_selector(move || quick_view_selector(view))
             .h(px(QUICK_ROW_HEIGHT))
             .flex_none()
             .mx(px(6.))
@@ -1034,18 +1126,19 @@ impl SidebarView {
             Some(kind) => with_presence(avatar, kind, avatar_size, ring).into_any_element(),
             None => avatar,
         };
+        let name_style = chat_name_style(unread, selected);
         let name = div()
             .flex_1()
             .min_w_0()
             .truncate()
             .text_size(px(14.))
-            .font_weight(if unread {
-                FontWeight::BOLD
-            } else {
-                FontWeight::NORMAL
-            })
-            .text_color(chat_title_color(unread, selected))
-            .child(item.title.clone());
+            .font_weight(name_weight(name_style))
+            .text_color(name_color(name_style))
+            .child(emoji_label(
+                item.title.clone().into(),
+                name_weight(name_style),
+                name_color(name_style),
+            ));
         let row_group = SharedString::from(format!("chat-row-{}", item.id));
         let time = h_flex()
             .flex_none()
@@ -1370,7 +1463,7 @@ impl SidebarView {
                         .text_size(px(12.))
                         .italic()
                         .text_color(theme::text_faint())
-                        .child(EMPTY_FOLDER_HINT),
+                        .child(empty_folder_hint()),
                 );
                 y += HINT_HEIGHT;
             }
@@ -1499,7 +1592,11 @@ impl SidebarView {
                                     .text_size(px(13.5))
                                     .font_weight(name_weight(name_style))
                                     .text_color(name_color(name_style))
-                                    .child(format!("{} / {}", team.name, channel.name)),
+                                    .child(emoji_label(
+                                        format!("{} / {}", team.name, channel.name).into(),
+                                        name_weight(name_style),
+                                        name_color(name_style),
+                                    )),
                             )
                             .children(notification_badge(notifications.level))
                             .child(
@@ -1618,7 +1715,11 @@ impl SidebarView {
                         .text_size(px(13.5))
                         .font_weight(name_weight(name_style))
                         .text_color(name_color(name_style))
-                        .child(entry.team.name.clone()),
+                        .child(emoji_label(
+                            entry.team.name.clone().into(),
+                            name_weight(name_style),
+                            name_color(name_style),
+                        )),
                 )
                 .children(badge.map(mention_badge))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1812,7 +1913,11 @@ impl SidebarView {
                             .text_size(px(13.5))
                             .font_weight(name_weight(name_style))
                             .text_color(name_color(name_style))
-                            .child(channel.name.clone()),
+                            .child(emoji_label(
+                                channel.name.clone().into(),
+                                name_weight(name_style),
+                                name_color(name_style),
+                            )),
                     )
                     .when(is_private_channel(channel), |name| {
                         name.child(div().flex_none().child(symbol(
@@ -1991,16 +2096,6 @@ impl SidebarView {
             .track_scroll(&self.channels_scroll)
             .child(band.list);
         with_top_edge(scroll_area, &self.channels_scroll, SIDEBAR_SCROLL_DIVIDER).into_any_element()
-    }
-}
-
-fn chat_title_color(unread: bool, selected: bool) -> Hsla {
-    if unread {
-        theme::text_strong()
-    } else if selected {
-        theme::text()
-    } else {
-        theme::text_soft()
     }
 }
 
@@ -2397,7 +2492,9 @@ impl Render for SidebarView {
         };
         v_flex()
             .debug_selector(|| "shell/islands/sidebar".into())
-            .size_full()
+            .w_full()
+            .h_full()
+            .flex_none()
             .bg(theme::surface())
             .rounded(px(10.))
             .overflow_hidden()
@@ -2411,12 +2508,12 @@ mod tests {
     use std::collections::HashSet;
 
     use super::{
-        chat_title_color, drop_target, parse_collapsed_teams, serialize_collapsed_teams,
-        team_expanded, unread_row_fill, unread_row_hover_fill,
+        QUICK_VIEWS, QuickView, drop_target, parse_collapsed_teams, quick_view_button_id,
+        quick_view_selector, serialize_collapsed_teams, team_expanded, unread_row_fill,
+        unread_row_hover_fill,
     };
     use crate::data::PENDING_FOLDER_PREFIX;
     use crate::sidebar_model::{Section, SectionKind};
-    use crate::theme;
 
     fn section(id: &str, kind: SectionKind) -> Section {
         Section {
@@ -2469,12 +2566,24 @@ mod tests {
     }
 
     #[test]
-    fn unread_chats_get_stronger_title_and_distinct_row_tint() {
-        assert_eq!(chat_title_color(true, false), theme::text_strong());
-        assert_eq!(chat_title_color(true, true), theme::text_strong());
-        assert_eq!(chat_title_color(false, true), theme::text());
-        assert_eq!(chat_title_color(false, false), theme::text_soft());
+    fn unread_chats_get_distinct_row_tint() {
         assert_ne!(unread_row_fill(false), unread_row_fill(true));
         assert!(unread_row_hover_fill(false).a > unread_row_fill(false).a);
+    }
+
+    #[test]
+    fn quick_views_have_one_keyed_shortcut_each() {
+        let ids: Vec<String> = QUICK_VIEWS
+            .iter()
+            .map(|(view, _)| quick_view_button_id(*view).to_string())
+            .collect();
+        let mut unique = ids.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), QUICK_VIEWS.len());
+        for view in [QuickView::Mentions, QuickView::Drafts, QuickView::Saved] {
+            assert!(ids.contains(&quick_view_button_id(view).to_string()));
+            assert_eq!(quick_view_selector(view), format!("quick-view/{view:?}"));
+        }
     }
 }

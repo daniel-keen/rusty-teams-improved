@@ -799,7 +799,7 @@ async fn speak_until_hangup(
                     return;
                 }
                 Some(CallCommand::OpenWhiteboard { .. }) => control.send(CallUpdate::WhiteboardUrl(DEMO_BOARD_URL.to_owned())),
-                Some(CallCommand::RefreshShareSources) => send_demo_share_sources(&control),
+                Some(CallCommand::RefreshShareSources | CallCommand::ListShareSources) => send_demo_share_sources(&control),
                 Some(
                     CallCommand::StartPortalShare(_)
                     | CallCommand::AbandonPortalShare
@@ -992,7 +992,7 @@ fn demo_diagnostics() -> CallDiagnostics {
     };
     CallDiagnostics {
         timeline: vec![
-            entry(5, "Trouter connected", "callback socket ready"),
+            entry(5, "Trouter checked", "answered in 0 ms"),
             entry(40, "setLocalDescription", "2 m-line(s) signaled"),
             entry(900, "ICE state", "Connected"),
             entry(950, "PeerConnection state", "Connected"),

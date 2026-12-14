@@ -154,7 +154,15 @@ const MIGRATIONS: &[Migration] = &[
         after: None,
     },
     Migration {
-        script: include_str!("migrations/0037_message_policy_violation.sql"),
+        script: include_str!("migrations/0037_chat_history_by_link.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0038_chat_line_never_known.sql"),
+        after: None,
+    },
+    Migration {
+        script: include_str!("migrations/0039_message_policy_violation.sql"),
         after: Some(ensure_policy_violation_and_proposal_subject),
     },
 ];
@@ -178,6 +186,10 @@ fn ensure_policy_violation_and_proposal_subject(transaction: &Transaction<'_>) -
     if !has_column(transaction, "agent_proposals", "subject")? {
         transaction.execute_batch("ALTER TABLE agent_proposals ADD COLUMN subject TEXT;")?;
     }
+    // Pre-v0.9.0 fork databases already reached user_version 37 for policy_violation and therefore
+    // skipped upstream's 0037_chat_history_by_link.sql; re-applying its idempotent UPDATE here
+    // ensures they get full chat history paging too.
+    transaction.execute_batch(include_str!("migrations/0037_chat_history_by_link.sql"))?;
     Ok(())
 }
 

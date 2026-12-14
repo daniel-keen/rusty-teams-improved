@@ -25,17 +25,17 @@
 
 ## What's new in this fork
 
-Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danieldaeschle/rusty-teams) (`v0.8.0+`) with the following additions and fixes:
+Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danieldaeschle/rusty-teams) (`v0.9.0+`) with the following additions and fixes:
 
-- **Resizable sidebar** — drag the border between the chat/channel sidebar and the conversation pane to adjust its width.
+- **Full scrollable reaction picker** — browse all ~1,537 Teams-supported reactions in a virtualized scrollable list below Recently Used (with search expanded to 240 results).
 - **Reorderable left navigation rail** — drag-and-drop left rail buttons into your preferred order.
-- **Clearer unread chat & channel indicators** — unread items stand out with a left accent bar, subtle row tint, and stronger typography.
-- **Video clip playback** — renders Teams AMS `asyncgw` and `URIObject` video clips instead of empty message bubbles.
+- **Clearer unread chat & channel indicators** — unread items stand out with a left accent bar and subtle row tint on top of upstream's muted read-chat titles.
 - **Reply quotes preserved on edit** — editing a quoted reply (including adding code blocks or other formatting) keeps the quoted target message intact both locally and on Teams servers.
 - **DLP / policy-blocked & upload error details** — shows policy-blocked (DLP) message details and upload/send failure reasons inline.
+- **Extended video clip support** — adds `<URIObject>` and Graph `hostedContents` clip fallbacks alongside upstream's in-app AMS video playback.
 - **Message editor paste crash fix** — prevents panics when pasting multi-line text while editing a formatted message.
 - **macOS audio & display refinements** — crisp Retina text rendering (CoreGraphics font smoothing disabled by default) and automatic CoreAudio playout reinitialization when Bluetooth headsets change output channels.
-- **Realtime & presence stability** — handles Trouter disconnect frames cleanly, prefers fresher refreshed tokens, and uses the regional `teams.cloud.microsoft/ups/emea/v1` presence endpoint.
+- **Realtime reliability** — handles Trouter disconnect frames cleanly and forces token refresh on failed handshakes.
 
 ## Why
 
