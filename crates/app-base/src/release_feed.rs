@@ -16,16 +16,18 @@ use sha2::{Digest, Sha256};
 use crate::release_signature;
 use crate::updater::UpdatePaths;
 
-pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(60);
+pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(10);
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const RELEASES_URL: &str =
-    "https://api.github.com/repos/danieldaeschle/rusty-teams/releases?per_page=10";
+    "https://api.github.com/repos/daniel-keen/rusty-teams-improved/releases?per_page=10";
 /// The release asset this platform installs, and the magic bytes it must start with.
 #[cfg(test)]
 fn asset_suffix_for(os: &str, arch: &str) -> &'static str {
     match (os, arch) {
         ("windows", "aarch64") => "-windows-arm64.exe",
         ("windows", _) => "-windows-amd64.exe",
+        ("macos", "aarch64") => "-macos-arm64.zip",
+        ("macos", _) => "-macos-amd64.zip",
         ("linux", _) => "-linux-amd64",
         _ => "-unsupported",
     }
@@ -37,15 +39,19 @@ const ASSET_SUFFIX: &str = "-windows-arm64.exe";
 const ASSET_SUFFIX: &str = "-windows-amd64.exe";
 #[cfg(windows)]
 const EXECUTABLE_MAGIC: &[u8] = b"MZ";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const ASSET_SUFFIX: &str = "-macos-arm64.zip";
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+const ASSET_SUFFIX: &str = "-macos-amd64.zip";
+#[cfg(target_os = "macos")]
+const EXECUTABLE_MAGIC: &[u8] = b"PK\x03\x04";
 #[cfg(target_os = "linux")]
 const ASSET_SUFFIX: &str = "-linux-amd64";
 #[cfg(target_os = "linux")]
 const EXECUTABLE_MAGIC: &[u8] = b"\x7fELF";
-/// macOS and any other target still compile. The suffix matches no release asset,
-/// so the feed stays idle. macOS updates by replacing the `.app`, not a Mach-O in place.
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 const ASSET_SUFFIX: &str = "-unsupported";
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 const EXECUTABLE_MAGIC: &[u8] = b"\0unsupported";
 const PARTIAL_SUFFIX: &str = ".partial";
 const DOWNLOAD_CHUNK: usize = 64 * 1024;
@@ -135,7 +141,7 @@ pub fn is_newer(tag: &str, running_tag: &str) -> bool {
     )
 }
 
-const RELEASE_PAGE: &str = "https://github.com/danieldaeschle/rusty-teams/releases/tag/";
+const RELEASE_PAGE: &str = "https://github.com/daniel-keen/rusty-teams-improved/releases/tag/";
 
 /// The GitHub page for one tag. Installs that must not replace themselves open this.
 pub fn release_page_url(tag: &str) -> String {
@@ -243,11 +249,11 @@ async fn download_verified(
     update: &AvailableUpdate,
     progress: Option<&AtomicU64>,
 ) -> Result<(Vec<u8>, Option<String>), String> {
-    if !release_signature::required() {
-        return Err("this build has no release verification key; use the release page".to_owned());
-    }
     let bytes = get(client, &update.asset.browser_download_url, progress).await?;
     verify_download(&update.asset, &bytes)?;
+    if !release_signature::required() {
+        return Ok((bytes, None));
+    }
     let url = update
         .signature_url
         .as_deref()
@@ -272,7 +278,7 @@ fn stage(
     let _ = fs::remove_file(&paths.version_file);
     let partial = partial_path(&paths.update_exe);
     fs::write(&partial, bytes).map_err(|error| error.to_string())?;
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))
@@ -444,9 +450,25 @@ mod tests {
     }
 
     #[test]
+    fn macos_arm_and_amd64_look_for_different_zips() {
+        assert_eq!(asset_suffix_for("macos", "aarch64"), "-macos-arm64.zip");
+        assert_eq!(asset_suffix_for("macos", "x86_64"), "-macos-amd64.zip");
+        assert!(
+            "rusty-teams-0.9.0-improved.1-macos-arm64.zip"
+                .ends_with(asset_suffix_for("macos", "aarch64"))
+        );
+        assert!(
+            !"rusty-teams-0.9.0-improved.1-macos-amd64.zip"
+                .ends_with(asset_suffix_for("macos", "aarch64"))
+        );
+    }
+
+    #[test]
     fn the_installed_suffix_matches_this_target() {
         let os = if cfg!(windows) {
             "windows"
+        } else if cfg!(target_os = "macos") {
+            "macos"
         } else if cfg!(target_os = "linux") {
             "linux"
         } else {
@@ -467,6 +489,9 @@ mod tests {
         assert!(version("v0.1.0-rc.10") > version("v0.1.0-rc.2"));
         assert!(version("v0.2.0") > version("v0.1.9"));
         assert!(version("v1.0.0-rc.1") > version("v0.9.0"));
+        assert!(version("v0.9.0-improved.2") > version("v0.9.0-improved.1"));
+        assert!(version("v0.9.0-improved.10") > version("v0.9.0-improved.2"));
+        assert!(version("v0.9.0-improved.1") > version("v0.8.0-improved.1"));
         assert_eq!(parse_version("0.1.0"), None);
         assert_eq!(parse_version("v0.1"), None);
     }
@@ -502,7 +527,7 @@ mod tests {
     fn the_release_page_is_the_tag_url() {
         assert_eq!(
             release_page_url("v0.5.0"),
-            "https://github.com/danieldaeschle/rusty-teams/releases/tag/v0.5.0"
+            "https://github.com/daniel-keen/rusty-teams-improved/releases/tag/v0.5.0"
         );
     }
 
@@ -566,17 +591,17 @@ mod tests {
         assert!(!already_staged_with_verifier(&paths, "v0.2.0", verify));
     }
 
-    #[gpui_kit::test]
-    async fn a_keyless_build_refuses_to_download(cx: &mut gpui_kit::TestAppContext) {
-        assert!(!release_signature::required());
-        let update = AvailableUpdate {
-            tag: "v0.2.0".to_owned(),
-            asset: release("v0.2.0", false).assets.remove(0),
-            signature_url: None,
-        };
-        let client = cx.update(|cx| cx.http_client());
-        let error = download_verified(&client, &update, None).await.unwrap_err();
-        assert!(error.contains("no release verification key"));
+    #[test]
+    fn fork_improved_releases_pick_the_newest_matching_asset() {
+        let releases = [
+            release("v0.8.0-improved.1", false),
+            release("v0.9.0-improved.1", false),
+            release("v0.9.0-improved.2", false),
+        ];
+        let (found, asset) = newest_update("v0.9.0-improved.1", &releases).unwrap();
+        assert_eq!(found.tag_name, "v0.9.0-improved.2");
+        assert!(asset.name.ends_with(ASSET_SUFFIX));
+        assert!(newest_update("v0.9.0-improved.2", &releases).is_none());
     }
 
     #[test]
@@ -586,7 +611,7 @@ mod tests {
         assert!(!already_staged(&paths, "v0.2.0"));
         stage(&paths, "v0.2.0", EXECUTABLE_MAGIC, None).unwrap();
         assert_eq!(fs::read(&paths.update_exe).unwrap(), EXECUTABLE_MAGIC);
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "macos")))]
         {
             use std::os::unix::fs::PermissionsExt as _;
             let mode = fs::metadata(&paths.update_exe)

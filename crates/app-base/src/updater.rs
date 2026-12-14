@@ -34,6 +34,8 @@ pub fn running_version() -> &'static str {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateStatus {
     UpToDate,
+    Available { tag: String },
+    Downloading { tag: String, percent: u8 },
     Ready,
     Installing,
     Failed(String),
@@ -69,8 +71,49 @@ pub struct UpdatePaths {
     pub update_pdb: PathBuf,
 }
 
+/// Returns `<Name>.app` when `exe` is `<Name>.app/Contents/MacOS/<binary>`.
+pub fn macos_app_bundle(exe: &Path) -> Option<PathBuf> {
+    let macos_dir = exe.parent()?;
+    if macos_dir.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let app_bundle = contents_dir.parent()?;
+    if app_bundle.extension()?.to_str()? != "app" {
+        return None;
+    }
+    Some(app_bundle.to_path_buf())
+}
+
+/// Hidden sibling path used as the atomic rollback backup during `.app` replacement.
+pub fn macos_backup_bundle(app_bundle: &Path) -> Option<PathBuf> {
+    let name = app_bundle.file_name()?.to_str()?;
+    let parent = app_bundle.parent()?;
+    Some(parent.join(format!(".{name}.old")))
+}
+
 impl UpdatePaths {
     pub fn beside(exe: &Path) -> UpdatePaths {
+        #[cfg(target_os = "macos")]
+        if let Some(app_bundle) = macos_app_bundle(exe) {
+            let update_directory = std::env::temp_dir().join("rusty-teams-update");
+            let old_exe = macos_backup_bundle(&app_bundle).unwrap_or_else(|| {
+                exe.parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join(OLD_EXE_NAME)
+            });
+            return UpdatePaths {
+                exe: exe.to_owned(),
+                old_exe,
+                update_exe: update_directory.join("teams-macos.zip"),
+                version_file: update_directory.join(VERSION_FILE_NAME),
+                pdb: update_directory.join(PDB_NAME),
+                update_pdb: update_directory.join(PDB_NAME),
+            };
+        }
         let directory = exe.parent().unwrap_or_else(|| Path::new("."));
         let update_directory = directory.join(UPDATE_DIRECTORY);
         UpdatePaths {
@@ -202,8 +245,146 @@ pub fn current_paths() -> Option<UpdatePaths> {
         .map(|exe| UpdatePaths::beside(&exe))
 }
 
+#[cfg(target_os = "macos")]
+fn find_extracted_app(stage_dir: &Path) -> Result<PathBuf, String> {
+    let entries = std::fs::read_dir(stage_dir)
+        .map_err(|error| format!("Cannot read extracted update: {error}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        if path.file_name().and_then(|name| name.to_str()) == Some("__MACOSX") {
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) == Some("app")
+            && path.join("Contents/MacOS/teams").is_file()
+        {
+            return Ok(path);
+        }
+    }
+    Err("Update archive does not contain a valid Rusty Teams.app bundle".to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn swap_macos_bundle(
+    app_bundle: &Path,
+    zip_path: &Path,
+    version_file: &Path,
+) -> Result<PathBuf, String> {
+    if !zip_path.is_file() {
+        return Err("Staged macOS update archive is missing".to_owned());
+    }
+    let parent = app_bundle
+        .parent()
+        .ok_or_else(|| "App bundle has no parent directory".to_owned())?;
+    let backup = macos_backup_bundle(app_bundle)
+        .ok_or_else(|| "Cannot determine backup path for app bundle".to_owned())?;
+    let stage_dir = parent.join(format!(".rusty-teams-update-{}", std::process::id()));
+    if stage_dir.exists() {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+    }
+    std::fs::create_dir_all(&stage_dir).map_err(|error| {
+        format!(
+            "Cannot write to {} ({error}). Move {} to a writable folder such as ~/Applications.",
+            parent.display(),
+            app_bundle
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("Rusty Teams.app")
+        )
+    })?;
+
+    let extract_result = Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(zip_path)
+        .arg(&stage_dir)
+        .output();
+    match extract_result {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            return Err(format!("Failed to extract update archive: {detail}"));
+        }
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            return Err(format!("Failed to run ditto: {error}"));
+        }
+    }
+
+    let extracted_app = match find_extracted_app(&stage_dir) {
+        Ok(path) => path,
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            return Err(error);
+        }
+    };
+
+    let _ = Command::new("/usr/bin/xattr")
+        .args(["-dr", "com.apple.quarantine"])
+        .arg(&extracted_app)
+        .status();
+
+    if backup.exists()
+        && let Err(error) = std::fs::remove_dir_all(&backup)
+    {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        return Err(format!("Cannot clear previous backup: {error}"));
+    }
+    if let Err(error) = std::fs::rename(app_bundle, &backup) {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        return Err(format!("Cannot replace existing app bundle: {error}"));
+    }
+    if let Err(error) = std::fs::rename(&extracted_app, app_bundle) {
+        let _ = std::fs::rename(&backup, app_bundle);
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        return Err(format!("Cannot move new app bundle into place: {error}"));
+    }
+
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    let _ = std::fs::remove_file(zip_path);
+    let _ = std::fs::remove_file(version_file);
+    Ok(backup)
+}
+
+#[cfg(target_os = "macos")]
+fn install_macos_bundle_and_relaunch(
+    app_bundle: &Path,
+    paths: &UpdatePaths,
+) -> Result<(), String> {
+    let backup = swap_macos_bundle(app_bundle, &paths.update_exe, &paths.version_file)?;
+    let restart_args = crate::start_flags::current_restart_arguments(None);
+    let mut cmd = Command::new("/usr/bin/open");
+    cmd.args(["-n", "-a"])
+        .arg(app_bundle)
+        .args(["--env", &format!("{RELAUNCH_ENV}={}", std::process::id())]);
+    if !restart_args.is_empty() {
+        cmd.arg("--args").args(&restart_args);
+    }
+    match cmd.status() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => {
+            let _ = std::fs::remove_dir_all(app_bundle);
+            let _ = std::fs::rename(&backup, app_bundle);
+            Err(format!(
+                "Failed to relaunch updated app (open exited with {status})"
+            ))
+        }
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(app_bundle);
+            let _ = std::fs::rename(&backup, app_bundle);
+            Err(format!("Failed to relaunch updated app: {error}"))
+        }
+    }
+}
+
 pub fn install_and_relaunch(paths: &UpdatePaths) -> Result<(), String> {
     crate::release_signature::verify_file(&paths.update_exe)?;
+    #[cfg(target_os = "macos")]
+    if let Some(app_bundle) = macos_app_bundle(&paths.exe) {
+        return install_macos_bundle_and_relaunch(&app_bundle, paths);
+    }
     let files = RealFileSystem;
     let completed = apply_plan(&files, &swap_plan(paths))?;
     match Command::new(&paths.exe)
@@ -266,7 +447,34 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+mod platform {
+    use std::time::{Duration, Instant};
+
+    const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+    pub fn wait_for_exit(process_id: u32, timeout: Duration) {
+        if process_id == 0 || process_id > i32::MAX as u32 {
+            return;
+        }
+        let pid = process_id as libc::pid_t;
+        let started = Instant::now();
+        while started.elapsed() < timeout {
+            let alive = unsafe { libc::kill(pid, 0) };
+            if alive != 0 {
+                let err = std::io::Error::last_os_error().raw_os_error();
+                if err == Some(libc::ESRCH) || err == Some(libc::EPERM) {
+                    return;
+                }
+            }
+            std::thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    pub fn terminate_current() {}
+}
+
+#[cfg(not(any(windows, unix)))]
 mod platform {
     use std::time::Duration;
 
@@ -275,14 +483,10 @@ mod platform {
     pub fn terminate_current() {}
 }
 
-/// Whether this build may replace itself from GitHub releases. On Linux only the copy
-/// installed in `~/.local/share/rusty-teams` updates; a binary run from a
-/// build folder or a package location is left alone. macOS ships a `.app` and does not
-/// swap its Mach-O in place.
+/// Whether this build may replace itself from GitHub releases.
+/// Windows swaps its `.exe` in place, macOS replaces its `.app` bundle when running
+/// from inside one, and Linux updates copies installed under `~/.local/share/rusty-teams`.
 pub fn self_update_allowed() -> bool {
-    if !crate::release_signature::required() {
-        return false;
-    }
     #[cfg(target_os = "linux")]
     {
         return std::env::current_exe().is_ok_and(|executable| {
@@ -294,7 +498,14 @@ pub fn self_update_allowed() -> bool {
     {
         return true;
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        return std::env::current_exe()
+            .ok()
+            .and_then(|executable| macos_app_bundle(&executable))
+            .is_some();
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         false
     }
@@ -316,7 +527,12 @@ pub fn clean_up_old_binary() {
     }
     std::thread::spawn(move || {
         for _ in 0..CLEANUP_ATTEMPTS {
-            if std::fs::remove_file(&paths.old_exe).is_ok() || !paths.old_exe.exists() {
+            let removed = if paths.old_exe.is_dir() {
+                std::fs::remove_dir_all(&paths.old_exe).is_ok()
+            } else {
+                std::fs::remove_file(&paths.old_exe).is_ok()
+            };
+            if removed || !paths.old_exe.exists() {
                 return;
             }
             std::thread::sleep(CLEANUP_INTERVAL);
@@ -499,5 +715,72 @@ mod tests {
     #[test]
     fn running_version_is_set() {
         assert!(!running_version().is_empty());
+    }
+
+    #[test]
+    fn macos_app_bundle_detects_bundle_root_and_ignores_plain_binary() {
+        let exe = Path::new("/Applications/Rusty Teams.app/Contents/MacOS/teams");
+        assert_eq!(
+            macos_app_bundle(exe),
+            Some(PathBuf::from("/Applications/Rusty Teams.app"))
+        );
+        assert_eq!(
+            macos_backup_bundle(Path::new("/Applications/Rusty Teams.app")),
+            Some(PathBuf::from("/Applications/.Rusty Teams.app.old"))
+        );
+        assert_eq!(macos_app_bundle(Path::new("/app/teams")), None);
+        assert_eq!(
+            macos_app_bundle(Path::new("/tmp/target/debug/teams")),
+            None
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_bundle_swap_extracts_zip_and_replaces_app_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Rusty Teams.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::write(app.join("Contents/MacOS/teams"), "old-binary").unwrap();
+
+        let source_dir = tempfile::tempdir().unwrap();
+        let new_app = source_dir.path().join("Rusty Teams.app");
+        fs::create_dir_all(new_app.join("Contents/MacOS")).unwrap();
+        fs::write(new_app.join("Contents/MacOS/teams"), "new-binary").unwrap();
+
+        let zip_path = dir.path().join("teams-macos.zip");
+        let version_file = dir.path().join("version.txt");
+        fs::write(&version_file, "v0.9.0-improved.2").unwrap();
+        let status = Command::new("/usr/bin/ditto")
+            .args(["-c", "-k", "--keepParent"])
+            .arg(&new_app)
+            .arg(&zip_path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let backup = swap_macos_bundle(&app, &zip_path, &version_file).unwrap();
+        assert_eq!(backup, dir.path().join(".Rusty Teams.app.old"));
+        assert_eq!(
+            fs::read_to_string(app.join("Contents/MacOS/teams")).unwrap(),
+            "new-binary"
+        );
+        assert_eq!(
+            fs::read_to_string(backup.join("Contents/MacOS/teams")).unwrap(),
+            "old-binary"
+        );
+        assert!(!zip_path.exists());
+        assert!(!version_file.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_for_exit_returns_promptly_for_finished_child() {
+        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = child.id();
+        let _ = child.wait();
+        let started = std::time::Instant::now();
+        platform::wait_for_exit(pid, Duration::from_secs(2));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

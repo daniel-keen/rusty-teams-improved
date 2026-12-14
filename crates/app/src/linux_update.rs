@@ -20,10 +20,14 @@ use crate::theme;
 use crate::updater;
 
 const ENABLED_META_KEY: &str = "updates.enabled";
+/// Windows and macOS show a top-bar update pill and update in place when clicked.
+const USES_TITLE_BAR: bool = cfg!(any(windows, target_os = "macos"));
 /// How often an offer waits for a main window closed into the tray to come back.
 const WINDOW_WAIT: Duration = Duration::from_secs(30);
 /// How often the progress dialog redraws while downloading.
 const PROGRESS_REDRAW: Duration = Duration::from_millis(250);
+/// How often the title-bar pill refreshes while downloading.
+const TITLE_BAR_PROGRESS_POLL: Duration = Duration::from_millis(150);
 const DIALOG_WIDTH: f32 = 460.;
 
 #[derive(Clone)]
@@ -44,9 +48,24 @@ struct LinuxUpdates {
     dialog_window: Option<WindowId>,
     /// "Not now" holds for this run only; the next start asks again.
     declined: Option<String>,
+    title_bar_status: updater::UpdateStatus,
+    available_update: Option<AvailableUpdate>,
+    checking: bool,
 }
 
 impl Global for LinuxUpdates {}
+
+pub fn title_bar_status(cx: &App) -> updater::UpdateStatus {
+    cx.try_global::<LinuxUpdates>()
+        .map(|updates| updates.title_bar_status.clone())
+        .unwrap_or(updater::UpdateStatus::UpToDate)
+}
+
+fn set_title_bar_status(status: updater::UpdateStatus, cx: &mut App) {
+    ensure_state(cx);
+    cx.global_mut::<LinuxUpdates>().title_bar_status = status;
+    cx.refresh_windows();
+}
 
 fn stage(cx: &App) -> Stage {
     cx.try_global::<LinuxUpdates>()
@@ -156,16 +175,49 @@ fn ensure_state(cx: &mut App) {
             stage: Stage::Idle,
             dialog_window: None,
             declined: None,
+            title_bar_status: updater::UpdateStatus::UpToDate,
+            available_update: None,
+            checking: false,
         });
     }
 }
 
-/// Starts the periodic check. Windows keeps its own quiet poll.
+/// Starts the periodic release check.
 pub fn start(cx: &mut App) {
-    if !checks_releases() || (cfg!(windows) && app_base::release_signature::required()) {
+    if !checks_releases() {
         return;
     }
     ensure_state(cx);
+    if USES_TITLE_BAR {
+        if let Some(running_tag) = app_base::version::release_tag()
+            && staged_update(running_tag).is_some()
+        {
+            set_title_bar_status(updater::UpdateStatus::Ready, cx);
+        }
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(release_feed::FIRST_CHECK_DELAY)
+                .await;
+            loop {
+                let should_check = cx.update(|cx| {
+                    enabled(cx)
+                        && matches!(
+                            title_bar_status(cx),
+                            updater::UpdateStatus::UpToDate
+                                | updater::UpdateStatus::Available { .. }
+                        )
+                });
+                if should_check {
+                    cx.update(|cx| check_title_bar(false, cx));
+                }
+                cx.background_executor()
+                    .timer(release_feed::CHECK_INTERVAL)
+                    .await;
+            }
+        })
+        .detach();
+        return;
+    }
     if let Some(running_tag) = installed_release()
         && let Some(tag) = staged_update(running_tag)
     {
@@ -195,12 +247,8 @@ pub fn check(manual: bool, cx: &mut App) {
     if !checks_releases() {
         return;
     }
-    if !app_base::release_signature::required() {
-        check_notice(manual, cx);
-        return;
-    }
-    if cfg!(windows) {
-        check_windows(manual, cx);
+    if USES_TITLE_BAR {
+        check_title_bar(manual, cx);
         return;
     }
     let Some(running_tag) = installed_release() else {
@@ -237,33 +285,167 @@ pub fn check(manual: bool, cx: &mut App) {
     .detach();
 }
 
-fn check_windows(manual: bool, cx: &mut App) {
-    if !manual && !enabled(cx) {
-        return;
-    }
+fn check_title_bar(manual: bool, cx: &mut App) {
     let Some(running_tag) = app_base::version::release_tag() else {
         return;
     };
-    let Some(paths) = updater::current_paths() else {
+    ensure_state(cx);
+    if matches!(
+        title_bar_status(cx),
+        updater::UpdateStatus::Downloading { .. } | updater::UpdateStatus::Installing
+    ) {
         return;
-    };
+    }
+    if cx.global::<LinuxUpdates>().checking {
+        return;
+    }
+    cx.global_mut::<LinuxUpdates>().checking = true;
     if manual {
         notice(tr("install.update_checking"), cx);
     }
-    let fetch = release_feed::fetch_update(running_tag, paths, cx);
+    let find = release_feed::find_update(running_tag, cx);
     cx.spawn(async move |cx| {
-        let found = fetch.await;
-        cx.update(|cx| match found {
-            Ok(Some(tag)) if manual => notice(
-                tr_args("install.update_ready_body", &args("version", tag)),
-                cx,
-            ),
-            Ok(_) if manual => notice(tr("install.up_to_date"), cx),
-            Ok(_) => {}
-            Err(error) if manual => {
-                notice(tr_args("install.update_failed", &args("detail", error)), cx)
+        let found = find.await;
+        cx.update(|cx| {
+            if cx.has_global::<LinuxUpdates>() {
+                cx.global_mut::<LinuxUpdates>().checking = false;
             }
-            Err(error) => log::warn!("update check failed: {error}"),
+            match found {
+                Ok(Some(update)) => {
+                    let tag = update.tag.clone();
+                    if cx.has_global::<LinuxUpdates>() {
+                        cx.global_mut::<LinuxUpdates>().available_update = Some(update);
+                    }
+                    set_title_bar_status(
+                        updater::UpdateStatus::Available { tag: tag.clone() },
+                        cx,
+                    );
+                    if manual {
+                        let mut text_args = args("version", tag);
+                        text_args.insert("current".to_owned(), running_tag.to_owned());
+                        notice(tr_args("install.update_available_body", &text_args), cx);
+                    }
+                }
+                Ok(None) => {
+                    if cx.has_global::<LinuxUpdates>() {
+                        cx.global_mut::<LinuxUpdates>().available_update = None;
+                    }
+                    if matches!(title_bar_status(cx), updater::UpdateStatus::Available { .. }) {
+                        set_title_bar_status(updater::UpdateStatus::UpToDate, cx);
+                    }
+                    if manual {
+                        notice(tr("install.up_to_date"), cx);
+                    }
+                }
+                Err(error) if manual => {
+                    notice(tr_args("install.update_failed", &args("detail", error)), cx);
+                }
+                Err(error) => log::warn!("update check failed: {error}"),
+            }
+        });
+    })
+    .detach();
+}
+
+pub fn click_title_bar_update(cx: &mut App) {
+    match title_bar_status(cx) {
+        updater::UpdateStatus::Ready => install_staged_update(None, cx),
+        updater::UpdateStatus::Available { tag } => {
+            if !updater::self_update_allowed() {
+                let url = release_feed::release_page_url(&tag);
+                app_base::open_link::open_url(cx, &url);
+                return;
+            }
+            let update = cx
+                .try_global::<LinuxUpdates>()
+                .and_then(|updates| updates.available_update.clone());
+            let Some(update) = update else {
+                return;
+            };
+            let Some(paths) = updater::current_paths() else {
+                return;
+            };
+            let progress = Arc::new(AtomicU64::new(0));
+            let total = update.asset.size;
+            set_title_bar_status(
+                updater::UpdateStatus::Downloading {
+                    tag: tag.clone(),
+                    percent: 0,
+                },
+                cx,
+            );
+            let download_task =
+                release_feed::download_update(update, paths.clone(), progress.clone(), cx);
+            let poll_tag = tag.clone();
+            cx.spawn(async move |cx| {
+                let ticker = cx.spawn(async move |cx| {
+                    let mut last_percent = 0u8;
+                    loop {
+                        cx.background_executor().timer(TITLE_BAR_PROGRESS_POLL).await;
+                        let current = percent(&progress, total) as u8;
+                        if current != last_percent {
+                            last_percent = current;
+                            cx.update(|cx| {
+                                if matches!(
+                                    title_bar_status(cx),
+                                    updater::UpdateStatus::Downloading { .. }
+                                ) {
+                                    set_title_bar_status(
+                                        updater::UpdateStatus::Downloading {
+                                            tag: poll_tag.clone(),
+                                            percent: current,
+                                        },
+                                        cx,
+                                    );
+                                }
+                            });
+                        }
+                    }
+                });
+                let result = download_task.await;
+                drop(ticker);
+                cx.update(|cx| match result {
+                    Ok(()) => install_staged_update(Some(tag), cx),
+                    Err(error) => {
+                        log::warn!("update download failed: {error}");
+                        notice(tr_args("install.update_failed", &args("detail", error)), cx);
+                        set_title_bar_status(updater::UpdateStatus::Available { tag }, cx);
+                    }
+                });
+            })
+            .detach();
+        }
+        updater::UpdateStatus::Downloading { .. }
+        | updater::UpdateStatus::Installing
+        | updater::UpdateStatus::UpToDate
+        | updater::UpdateStatus::Failed(_) => {}
+    }
+}
+
+fn install_staged_update(retry_tag: Option<String>, cx: &mut App) {
+    let Some(paths) = updater::current_paths() else {
+        return;
+    };
+    set_title_bar_status(updater::UpdateStatus::Installing, cx);
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_spawn(async move {
+                #[cfg(windows)]
+                updater::prescan(&paths.update_exe);
+                updater::install_and_relaunch(&paths)
+            })
+            .await;
+        cx.update(|cx| match result {
+            Ok(()) => cx.quit(),
+            Err(error) => {
+                log::warn!("update install failed: {error}");
+                notice(tr_args("install.update_failed", &args("detail", error)), cx);
+                let fallback = match retry_tag {
+                    Some(tag) => updater::UpdateStatus::Available { tag },
+                    None => updater::UpdateStatus::Ready,
+                };
+                set_title_bar_status(fallback, cx);
+            }
         });
     })
     .detach();

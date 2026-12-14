@@ -114,7 +114,6 @@ mod tests {
         assert!(verify_file_with_keys(&file, &[[1; 32]]).is_err());
         std::fs::remove_file(signature_path(&file)).unwrap();
         assert!(verify_file_with_keys(&file, &[[1; 32]]).is_err());
-        assert!(!crate::updater::self_update_allowed());
     }
 
     #[test]

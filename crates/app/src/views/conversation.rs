@@ -991,6 +991,7 @@ impl ConversationView {
             .map(|current| current.title.clone())
     }
 
+    #[allow(dead_code)]
     pub fn send_in_flight(&self) -> bool {
         self.pending
             .iter()

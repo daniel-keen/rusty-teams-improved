@@ -27,6 +27,7 @@
 
 Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danieldaeschle/rusty-teams) (`v0.9.0+`) with the following additions and fixes:
 
+- **One-click GitHub self-updater (Windows & macOS)** — periodically checks `daniel-keen/rusty-teams-improved` releases (plus manual check in Settings / Help menu), displays a top-bar **`Update v...`** pill when a newer version is available, verifies SHA-256 integrity, and downloads, swaps (`.exe` on Windows / `.app` bundle on macOS), and relaunches in place.
 - **Full scrollable reaction picker** — browse all ~1,537 Teams-supported reactions in a virtualized scrollable list below Recently Used (with search expanded to 240 results).
 - **Reorderable left navigation rail** — drag-and-drop left rail buttons into your preferred order.
 - **Clearer unread chat & channel indicators** — unread items stand out with a left accent bar and subtle row tint on top of upstream's muted read-chat titles.

@@ -218,7 +218,7 @@ fn main() {
             log::error!("release public key unusable, updates stay off: {error}");
         }
     } else {
-        log::info!("no release verification key: updates open the release page only");
+        log::info!("no release verification key: self-updates verify HTTPS + GitHub SHA-256 digest");
     }
     if let Some(tag) = option_env!("TEAMS_RELEASE_TAG") {
         app_base::version::set_release_tag(tag);
@@ -264,7 +264,7 @@ fn main() {
         }
         sign_out_notice = sign_out::finish_pending(&account);
     }
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     updater::clean_up_old_binary();
     let mut session = AccountSession::open(account, &arguments);
     let store = session.store.clone();

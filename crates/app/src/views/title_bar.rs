@@ -95,11 +95,13 @@ pub fn mode_label(mode: Mode) -> Option<&'static str> {
 
 pub fn update_button(
     update: &UpdateStatus,
-    on_restart: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Option<AnyElement> {
-    let installing = match update {
-        UpdateStatus::Ready => false,
-        UpdateStatus::Installing => true,
+    let (label, busy) = match update {
+        UpdateStatus::Available { tag } => (format!("Update {tag}"), false),
+        UpdateStatus::Downloading { percent, .. } => (format!("Downloading {percent}%"), true),
+        UpdateStatus::Ready => (tr("shell.restart_to_update"), false),
+        UpdateStatus::Installing => (tr("shell.restarting"), true),
         UpdateStatus::UpToDate | UpdateStatus::Failed(_) => return None,
     };
     Some(
@@ -116,18 +118,14 @@ pub fn update_button(
             .text_color(theme::on_accent())
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
-            .when(!installing, |button| {
+            .when(!busy, |button| {
                 button
                     .cursor_pointer()
                     .hover(|button| button.bg(theme::accent_text()))
-                    .on_click(on_restart)
+                    .on_click(on_click)
             })
-            .when(installing, |button| button.opacity(0.7))
-            .child(if installing {
-                tr("shell.restarting")
-            } else {
-                tr("shell.restart_to_update")
-            })
+            .when(busy, |button| button.opacity(0.7))
+            .child(label)
             .into_any_element(),
     )
 }
@@ -447,6 +445,33 @@ mod tests {
         let shifted = search_span(800., 200., 500.).expect("visible");
         assert_eq!(shifted.width, SEARCH_MIN_WIDTH);
         assert_eq!(shifted.left + shifted.width, 492.);
+    }
+
+    #[test]
+    fn update_button_visibility_matches_status() {
+        assert!(update_button(&UpdateStatus::UpToDate, |_, _, _| {}).is_none());
+        assert!(update_button(&UpdateStatus::Failed("err".into()), |_, _, _| {}).is_none());
+        assert!(
+            update_button(
+                &UpdateStatus::Available {
+                    tag: "v0.9.0-improved.2".into()
+                },
+                |_, _, _| {}
+            )
+            .is_some()
+        );
+        assert!(
+            update_button(
+                &UpdateStatus::Downloading {
+                    tag: "v0.9.0-improved.2".into(),
+                    percent: 42
+                },
+                |_, _, _| {}
+            )
+            .is_some()
+        );
+        assert!(update_button(&UpdateStatus::Ready, |_, _, _| {}).is_some());
+        assert!(update_button(&UpdateStatus::Installing, |_, _, _| {}).is_some());
     }
 
     #[test]
