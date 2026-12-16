@@ -11,7 +11,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/daniel-keen/rusty-teams-improved?label=release)](https://github.com/daniel-keen/rusty-teams-improved/releases)
 [![Rust](https://img.shields.io/badge/Rust-2024-dea584?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GPUI](https://img.shields.io/badge/UI-GPUI-c4642d)](https://www.gpui.rs/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-3b3b3b)](#status)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-3b3b3b)](#platforms)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea043)](LICENSE)
 
 [Fork Improvements](#whats-new-in-this-fork) · [Features](#features) · [Quick start](#quick-start) · [Releases](https://github.com/daniel-keen/rusty-teams-improved/releases) · [How it works](#how-it-works)
@@ -123,6 +123,7 @@ After each call, a pseudonymized call report is saved to the app data folder `ca
 | Sign-in | Embedded WebView2 | Your browser, headless | Your browser, headless |
 | Download | `.exe` | `.tar.gz`, self-installs to the app menu | `.app` (Apple Silicon, macOS 14+) |
 | Tray icon | Yes | StatusNotifierItem | Menu bar |
+| Unread badge | Taskbar badge | Dock badge (Unity D-Bus) | Dock badge (`1`–`99+`) |
 | Updates | Top-bar `Update v...` pill: click to download, verify SHA-256, replace `.exe`, and relaunch | Asks when installed under `~/.local`; otherwise opens the release page | Top-bar `Update v...` pill: click to download, verify SHA-256, replace `.app`, and relaunch |
 
 <details>
@@ -154,6 +155,7 @@ After each call, a pseudonymized call report is saved to the app data folder `ca
 - Screen share uses the ScreenCaptureKit system dialog.
 - CoreGraphics font smoothing is disabled by default for sharper Retina text.
 - CoreAudio playout automatically reinitializes when Bluetooth headsets switch output channel layouts.
+- Live unread count badge on the Dock icon (`1`–`99`, `99+` above 99), including when the main window is closed to the tray.
 - In-app self-updates work directly from `/Applications/Rusty Teams.app` (or any writable `.app` folder like `~/Applications`): click **`Update v...`** in the title bar to download, verify SHA-256, swap the bundle, and relaunch.
 - Release builds in this fork are ad-hoc signed: unzip `rusty-teams-*-macos-arm64.zip`, move `Rusty Teams.app` to `/Applications`, and if Gatekeeper prompts on first launch, right-click → **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Rusty Teams.app"`).
 
@@ -288,11 +290,9 @@ It signs you in through a real Teams web page and lets that page make the API ca
 </details>
 
 <details>
-<summary><b>Where a change lives</b></summary>
+<summary><b>Build and test commands</b></summary>
 
-The same table is in `AGENTS.md`.
-
-| Change | Files |
+| Task | Command |
 |---|---|
 | Tests | `cargo test` |
 | Windows `.exe` from WSL or Linux | `scripts/build-windows.sh crates/app teams` |
