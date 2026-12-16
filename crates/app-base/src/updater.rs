@@ -354,7 +354,7 @@ fn install_macos_bundle_and_relaunch(
     paths: &UpdatePaths,
 ) -> Result<(), String> {
     let backup = swap_macos_bundle(app_bundle, &paths.update_exe, &paths.version_file)?;
-    let restart_args = crate::start_flags::current_restart_arguments(None);
+    let restart_args = crate::start_flags::current_restart_arguments();
     let mut cmd = Command::new("/usr/bin/open");
     cmd.args(["-n", "-a"])
         .arg(app_bundle)
@@ -388,7 +388,7 @@ pub fn install_and_relaunch(paths: &UpdatePaths) -> Result<(), String> {
     let files = RealFileSystem;
     let completed = apply_plan(&files, &swap_plan(paths))?;
     match Command::new(&paths.exe)
-        .args(crate::start_flags::current_restart_arguments(None))
+        .args(crate::start_flags::current_restart_arguments())
         .env(RELAUNCH_ENV, std::process::id().to_string())
         .spawn()
     {

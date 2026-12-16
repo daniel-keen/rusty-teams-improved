@@ -4,7 +4,7 @@
 
 # Rusty Teams Improved
 
-**A fast, native Microsoft Teams chat client. Written in Rust, rendered on the GPU. No admin approval needed.**
+**A native Microsoft Teams client, written in Rust. Runs on Windows, Linux and macOS. Just sign in.**
 
 *Fork of [danieldaeschle/rusty-teams](https://github.com/danieldaeschle/rusty-teams) with UI enhancements, media & editing fixes, and macOS refinements.*
 
@@ -16,7 +16,7 @@
 
 [Fork Improvements](#whats-new-in-this-fork) · [Features](#features) · [Quick start](#quick-start) · [Releases](https://github.com/daniel-keen/rusty-teams-improved/releases) · [How it works](#how-it-works)
 
-<img src=".github/app-demo.png" alt="Rusty Teams" width="900">
+<a href="https://youtu.be/TbThfI_MqEI"><img src="site/assets/img/promo-youtube.jpg" alt="Rusty Teams product tour on YouTube" width="800"></a>
 
 </div>
 
@@ -25,13 +25,13 @@
 
 ## What's new in this fork
 
-Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danieldaeschle/rusty-teams) (`v0.9.0+`) with the following additions and fixes:
+Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danieldaeschle/rusty-teams) (`v0.10.1+`) with the following additions and fixes:
 
 - **One-click GitHub self-updater (Windows & macOS)** — periodically checks `daniel-keen/rusty-teams-improved` releases (plus manual check in Settings / Help menu), displays a top-bar **`Update v...`** pill when a newer version is available, verifies SHA-256 integrity, and downloads, swaps (`.exe` on Windows / `.app` bundle on macOS), and relaunches in place.
-- **Full scrollable reaction picker** — browse all ~1,537 Teams-supported reactions in a virtualized scrollable list below Recently Used (with search expanded to 240 results).
+- **macOS Dock unread badge** — shows the live unread count badge on the macOS Dock icon (and clears it when all chats are read).
+- **Full scrollable reaction picker** — browse all ~1,537 Teams-supported reactions in a virtualized scrollable list below Recently Used alongside org custom emoji (with search expanded to 240 results).
 - **Reorderable left navigation rail** — drag-and-drop left rail buttons into your preferred order.
 - **Clearer unread chat & channel indicators** — unread items stand out with a left accent bar and subtle row tint on top of upstream's muted read-chat titles.
-- **Reply quotes preserved on edit** — editing a quoted reply (including adding code blocks or other formatting) keeps the quoted target message intact both locally and on Teams servers.
 - **DLP / policy-blocked & upload error details** — shows policy-blocked (DLP) message details and upload/send failure reasons inline.
 - **Extended video clip support** — adds `<URIObject>` and Graph `hostedContents` clip fallbacks alongside upstream's in-app AMS video playback.
 - **Message editor paste crash fix** — prevents panics when pasting multi-line text while editing a formatted message.
@@ -50,7 +50,9 @@ Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danie
 
 ## Features
 
-**Chats and channels**
+<details>
+<summary><b>Chats and channels</b></summary>
+
 - Teams pin order, chat folders, hidden teams, Muted and Meeting chats sections
 - Channel posts like Teams: one card per post, newest activity on top, last 3 replies, inline reply, new post with a subject, full conversation view
 - Channel tabs and the Shared tab (library and files from posts), per-channel notifications
@@ -59,51 +61,61 @@ Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danie
 - Own status, status message and work location from the avatar menu; profile cards with org chart
 - Activity bell: new messages, @mentions and reactions, kept for 14 days
 
-**Messages**
-- Send, edit, delete, react, quote-reply, @mentions
-- Forward, copy link, save (Saved panel), pin to the chat banner, mark unread from here
-- Inline images, file cards, link previews
-- Adaptive Cards like Teams: tables, code blocks, badges, charts, date and time pickers, live refresh, task dialogs
-- GIFs and stickers in messages
-- Select and copy message text
+</details>
 
-**Composer**
-- Rich text: format bar on selection, `Ctrl+B` / `Ctrl+I` / `Ctrl+U`, lists, quotes, code
-- Markdown converts as you type or paste
-- Picker with Emoji, GIF and Sticker tabs
-- `:thumbsup:` and `:)` convert as you type, German aliases included
-- Schedule send: right-click send or `Ctrl+Shift+Enter`
-- Drafts and unsent messages survive a restart
-- Keyboard like Teams: `Ctrl+1`..`4` panels and tabs, `Alt+Up` / `Alt+Down` next chat, call keys on `Ctrl+Shift+A/D/H/O/E/M/J`, `Ctrl+.` lists them all
+<details>
+<summary><b>Messages and composer</b></summary>
 
-**Calls**
-- Test call to the Teams Echo bot from the avatar menu: native WebRTC audio, mute (`Ctrl+Shift+M`), device switching, mini window while you read other chats
-- Phone button in 1:1 and group chat headers: callee tiles show Calling and Ringing, Cancel while ringing, notices like "Bea declined" or "No answer"
-- Video and screen sharing: H264 tiles, shared screen on a stage (double click for full window, Esc back), camera and screen share buttons with a "You are sharing" banner. Linux needs glib at run time. On Wayland, sharing opens the desktop ScreenCast portal dialog, including on KDE, GNOME and Hyprland
-- Incoming calls: topmost ring toast with Decline and Accept, ring tone, missed calls in Activity
-- Join a running meeting from its chat (audio): roster tiles, speaking ring, lobby state, Leave or End meeting for the organizer
-- After every call a pseudonymized test report (JSON and Markdown, newest 30) is saved to the app data folder `call-reports` without a notice; Settings > Devices switch
-- Organizer controls: lobby banner with Admit and Deny, tile menu (pin, spotlight, mute, remove), Mute all, live captions overlay, camera background blur
+- Send, edit, delete, react, quote-reply, forward, save, pin, @mentions
+- Images, files, link previews, GIFs, stickers, Adaptive Cards
+- Rich text with Markdown shortcuts, spell check, emoji picker, `:thumbsup:`-style shortcodes
+- Scheduled send (`Ctrl+Shift+Enter`), drafts survive a restart
+- Teams keyboard shortcuts, `Ctrl+.` lists them all
 
-**Agents (MCP)**
+</details>
+
+<details>
+<summary><b>Calls and meetings</b> <i>(still unstable)</i></summary>
+
+Expect dropped audio or video, failed joins and crashes. For an important call, keep Teams web or the official app at hand.
+
+- 1:1 and group calls, incoming call toast, missed calls in Activity
+- Join meetings from their chat: lobby, roster, speaking indicator
+- Video, screen sharing, background blur, live captions
+- Organizer controls: admit, mute, pin, spotlight, remove
+- Mini window while you read other chats
+
+</details>
+
+<details>
+<summary><b>Calendar</b></summary>
+
+- Outlook calendars (including shared/group calendars), optionally merged with Google Calendar accounts
+
+</details>
+
+<details>
+<summary><b>Agents (MCP)</b></summary>
+
 - Local MCP server at `http://127.0.0.1:40615/mcp`, off by default: Settings > MCP
-- Agents read allowed chats, channels, meetings and transcripts (images, reactions, files and cards included, newest messages across chats), and propose replies with @mentions and images, or an emoji reaction
-- A reply shows as a card above the composer: Send, Edit or Discard. A reaction shows as a note under the message: Accept or Discard. Agents never send
-- One-click install for Claude Code, Codex CLI, Copilot CLI, VS Code and Cursor, Windows and WSL. WSL needs `networkingMode=mirrored`
-- Delegate a message to a coding-agent CLI (Claude Code, Copilot, any CLI) from the hover toolbar: progress chip, Agents page, toast when it finishes, Open session
+- Agents read allowed chats, channels, meetings and transcripts, and propose replies or reactions (agents never send automatically)
+- One-click install for Claude Code, Codex CLI, Copilot CLI, VS Code and Cursor
 
-**Calendar (fork)**
-- Outlook calendar as today, plus optional Google Calendar accounts (Settings > Calendar)
-- Merge by iCal UID / Teams join URL; New meeting writes to the home calendar and optional extra targets
-- Google OAuth Desktop (PKCE): set `TEAMS_GOOGLE_CLIENT_ID` and optionally `TEAMS_GOOGLE_CLIENT_SECRET` before Connect
+</details>
 
-**App**
+<details>
+<summary><b>App</b></summary>
+
 - Dark theme, opens instantly from the cache
 - **Built-in self-updater (Windows & macOS):** checks [`daniel-keen/rusty-teams-improved`](https://github.com/daniel-keen/rusty-teams-improved/releases) in the background (and on demand via **Settings → General → Check now** or macOS **Help → Check for Updates…**), shows an **`Update v...`** pill in the top bar when a newer release exists, verifies the SHA-256 digest, and replaces & relaunches the app when clicked. Linux under `~/.local` asks first; Flatpak does not check.
-- Single instance: a second start brings the window to the front
-- Guest orgs: the avatar menu lists every org of your account (home and guest tenants) with unread counts; picking one restarts on it with its own cache. Messages from the other orgs show as toasts
+- Guest orgs: switch in place between your home and guest tenants, with unread counts
+- Single instance, tray icon, unread Dock badge on macOS & Linux
 
-## Status
+</details>
+
+After each call, a pseudonymized call report is saved to the app data folder `call-reports` (newest 30). Settings > Devices turns it off.
+
+## Platforms
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
@@ -121,7 +133,7 @@ Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danie
 - Settings > General > Teams session browser picks another one.
 - The browser runs headless with its own profile. It only shows a window when Teams asks you to sign in.
 - `--endpoint` connects to a Chrome you started yourself.
-- A built-in login without a browser is planned.
+- On macOS, if clicking Chrome in the Dock opens no window after Rusty Teams starts, quit both apps and run `open --env TEAMS_CHROME_FIRST=1 -a "Rusty Teams"`. For that run, Rusty Teams starts Google Chrome hidden before its own headless Chrome if Chrome is closed. This can restore personal tabs. The two profiles stay separate.
 
 </details>
 
@@ -195,25 +207,35 @@ export TEAMS_GOOGLE_CLIENT_SECRET="…"
 Rusty Teams never sees your password and never stores a token.
 It signs you in through a real Teams web page and lets that page make the API calls.
 
-```
-+--------------------------- Rusty Teams (Rust) ---------------------------+
-|  app        window: sidebar, conversation, composer, calls               |
-|  app-state  session that window reads and writes                         |
-|  core       sync engine and the draft model                              |
-|  store      SQLite cache and search                                      |
-|  calling    signaling and libwebrtc                                      |
-|  graph      Microsoft Graph                                              |
-|  chatsvc    realtime, pins, folders, receipts                            |
-|  session    requests inside the Teams page                               |
-|  mcp        local MCP server                                             |
-+------------------------------------|-------------------------------------+
-                                     | DevTools protocol (CDP)
-+------------------------------------v-------------------------------------+
-|  Hidden browser page on teams.cloud.microsoft, own profile               |
-|  webview: WebView2 (Windows)   or   browser: Chrome with a debug port    |
-+------------------------------------|-------------------------------------+
-                                     | HTTPS with the page's own MSAL tokens
-               Graph  |  chat service (ic3)  |  presence  |  Trouter socket
+```text
+┌─ Rusty Teams (Rust) ─────────────────────────────────────────────┐
+│                                                                  │
+│  app        window: sidebar, conversation, composer, calls       │
+│  app-state  session that the window reads and writes             │
+│  core       sync engine and the draft model                      │
+│  store      SQLite cache and search                              │
+│  calling    signaling and libwebrtc                              │
+│  graph      Microsoft Graph                                      │
+│  chatsvc    realtime, pins, folders, receipts                    │
+│  session    requests inside the Teams page                       │
+│  mcp        local MCP server                                     │
+│                                                                  │
+└─────────────────────────────────┬────────────────────────────────┘
+                                  │
+                                  │  DevTools protocol (CDP)
+                                  ▼
+┌─ Hidden browser page on teams.cloud.microsoft, own profile ──────┐
+│                                                                  │
+│  Windows        embedded WebView2 (crate webview)                │
+│  Linux, macOS   your browser, headless (crate browser)           │
+│                                                                  │
+└─────────────────────────────────┬────────────────────────────────┘
+                                  │
+                                  │  HTTPS, sent from Rust with the page's MSAL tokens
+                                  ▼
+┌───────┐  ┌────────────────────┐  ┌──────────┐  ┌────────────────┐
+│ Graph │  │ Chat service (ic3) │  │ Presence │  │ Trouter socket │
+└───────┘  └────────────────────┘  └──────────┘  └────────────────┘
 ```
 
 <details>
@@ -272,19 +294,31 @@ The same table is in `AGENTS.md`.
 
 | Change | Files |
 |---|---|
-| Chat list, folders, pins | `crates/app/src/views/sidebar.rs`, state in `crates/app-state/src/sidebar_model.rs` |
-| Messages, reactions, save and pin | `crates/app/src/views/conversation.rs`, rows in `crates/app-state/src/rows.rs`, reaction toolbar in `crates/app/src/views/message_actions.rs`, save/pin/forward in `crates/app-state/src/message_actions.rs`. Reaction requests are `set_reaction` in `crates/core/src/actions.rs` |
-| Composer, formatting, drafts | `crates/app/src/views/composer.rs`, model `crates/core/src/draft.rs`, saved text `crates/store/src/drafts.rs`. The send request is `send_message` in `crates/core/src/actions.rs` |
-| Sync, paging, hide, unread | `crates/core/src/engine.rs`, tests `crates/core/tests/engine.rs`, transport `crates/core/src/remote.rs` and `crates/chatsvc/` |
-| Call window and media | `crates/app/src/views/call_view.rs` and the other `call_*.rs` files, state in `crates/app-call-model/`, actions in `crates/app-state/src/call/actions.rs`, media loop `drive` in `crates/calling/src/call/mod.rs` |
-| Demo data | Chats in `crates/app-state/src/demo.rs`. Call scenes in `crates/app-call-model/src/demo.rs` and `demo_scene.rs`. Run `cargo run -p app -- --demo` |
-| Layout overlap rules | `crates/app/src/layout_guard.rs`. Check with `cargo test -p app layout_guard` |
+| Tests | `cargo test` |
+| Windows `.exe` from WSL or Linux | `scripts/build-windows.sh crates/app teams` |
+| macOS `.app` for Apple Silicon (Xcode CLT only) | `scripts/build-macos.sh crates/app teams` |
+| macOS `.app` for Intel Macs (Xcode CLT only) | `MACOS_TARGET=x86_64-apple-darwin scripts/build-macos.sh crates/app teams` |
+| Linux packages in `dist/release` (deb and rpm need [nfpm](https://nfpm.goreleaser.com)) | `packaging/linux/package.sh` |
+| Against Chrome on a debug port | `cargo run -p app -- --endpoint http://127.0.0.1:9222` |
 
 </details>
 
-## Roadmap
+## Contributors
 
-Open and finished features by priority: [ROADMAP.md](ROADMAP.md)
+Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.md) maps each area to its files.
+
+### Maintainers
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/img/maintainers-dark.svg">
+  <img src="site/assets/img/maintainers-light.svg" width="400" alt="Maintainers: Daniel Däschle (creator, maintainer) and Joe Mild (maintainer)">
+</picture>
+
+### Everyone who contributed
+
+<a href="https://github.com/danieldaeschle/rusty-teams/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=danieldaeschle/rusty-teams" alt="Contributors to Rusty Teams">
+</a>
 
 ## License
 

@@ -78,16 +78,20 @@ async fn send_message_converts_markdown_and_caches_the_answer() {
             conversation_id: CHAT.to_owned()
         }
     );
-    assert!(
-        engine
-            .store()
-            .sync_state(CHAT)
-            .unwrap()
-            .unwrap()
-            .newest_seen
-            .unwrap()
-            >= record.created_at
-    );
+}
+#[tokio::test]
+async fn sending_before_a_chat_caught_up_keeps_the_missed_messages() {
+    let fake = Arc::new(Fake::default());
+    fake.set_chat_messages(numbered(3));
+    let engine = chat_engine(&fake, small_pages()).await;
+    engine.fetch_newer(CHAT).await.unwrap();
+
+    fake.set_chat_messages(numbered(38));
+    *fake.sent_at.lock().unwrap() = Some(base() + Duration::days(1));
+    engine.send_message(CHAT, "hi", None).await.unwrap();
+    engine.fetch_newer(CHAT).await.unwrap();
+    while !engine.load_older(CHAT).await.unwrap().is_empty() {}
+    assert_eq!(engine.store().message_count(CHAT).unwrap(), 39);
 }
 #[tokio::test]
 async fn unknown_chat_is_fetched_stored_and_resolves() {
@@ -199,6 +203,12 @@ async fn the_notes_chat_takes_every_write_without_a_graph_chat_lookup() {
             "{expected} in {calls:?}"
         );
     }
+    let edit = calls
+        .iter()
+        .find(|call| call.starts_with("edit 1727203440000 "))
+        .unwrap_or_else(|| panic!("edit call in {calls:?}"));
+    assert!(edit.contains("<blockquote"), "{edit}");
+    assert!(edit.ends_with("edited"), "{edit}");
     assert!(
         calls.iter().any(|call| call.starts_with("edit 1727203440000 ")
             && call.contains("schema.skype.com/Reply")
@@ -417,6 +427,42 @@ async fn local_search_finds_cached_messages_and_titles() {
         CHAT
     );
 }
+#[tokio::test]
+async fn editing_a_reply_keeps_its_reference_before_and_after_sync() {
+    let fake = Arc::new(Fake::default());
+    fake.set_chat_messages(numbered(2));
+    let engine = chat_engine(&fake, small_pages()).await;
+    engine.fetch_newer(CHAT).await.unwrap();
+    let sent = engine.reply_to(CHAT, "m0001", "answer").await.unwrap();
+    let mut synced = message(2, 2, r#"<attachment id="m0001"></attachment>answer"#);
+    synced.attachments = serde_json::from_value(json!([{
+        "id":"m0001", "contentType":"messageReference",
+        "content":json!({"messageId":"m0001","messagePreview":"n1","messageSender":{"user":{"id":"user-ada","displayName":"Ada Example"}}}).to_string()
+    }])).unwrap();
+    let mut fresh = message(3, 3, &sent.body_html);
+    fresh.id = sent.message_id.clone();
+    fake.set_chat_messages(vec![synced, fresh]);
+    engine.refresh_message(CHAT, "m0002").await.unwrap();
+    for id in [&sent.message_id[..], "m0002"] {
+        engine.edit_message(CHAT, id, "changed").await.unwrap();
+        let edits = fake.extras_sent.lock().unwrap();
+        let kept = &edits.last().unwrap().kept;
+        let calls = fake.calls();
+        let body = calls
+            .iter()
+            .find_map(|call| call.strip_prefix(&format!("edit {id} ")))
+            .unwrap();
+        let (html, quoted) = teams_core::chatsvc_kept_html(kept, body, "8:orgid:");
+        assert_eq!(html.matches("<blockquote").count(), 1);
+        assert!(html.contains(r#"itemprop="preview">n1</p>"#));
+        assert!(!html.contains("<attachment"));
+        assert!(html.ends_with("changed"));
+        let quoted: serde_json::Value = serde_json::from_str(&quoted.unwrap()).unwrap();
+        assert_eq!(quoted[0]["messageId"], "m0001");
+        assert_eq!(quoted[0]["sender"], "8:orgid:user-ada");
+    }
+}
+
 #[tokio::test]
 async fn chat_reply_quotes_and_channel_reply_uses_the_thread_root() {
     let fake = Arc::new(Fake::default());

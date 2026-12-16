@@ -180,30 +180,25 @@ pub async fn edit_html(
     message_id: &str,
     html: &str,
 ) -> ChatResult<()> {
-    edit_html_with_properties(
-        messages,
-        conversation_id,
-        message_id,
-        html,
-        &crate::EditProperties::default(),
-    )
-    .await
+    edit_html_with_quotes(messages, conversation_id, message_id, html, None).await
 }
 
-pub async fn edit_html_with_properties(
-    messages: &PersonalMessages,
+pub async fn edit_html_with_quotes<T: MessageTransport>(
+    messages: &Messages<T>,
     conversation_id: &str,
     message_id: &str,
     html: &str,
-    properties: &crate::EditProperties<'_>,
+    qtd_msgs: Option<&str>,
 ) -> ChatResult<()> {
     PersonalProtocol::new().ensure_researched(PersonalOperation::EditMessage)?;
     messages
-        .edit_message_with_properties(
+        .edit_message_with_mentions(
             &ConversationRef::chat(conversation_id),
             message_id,
             html,
-            properties,
+            None,
+            None,
+            qtd_msgs,
         )
         .await
 }

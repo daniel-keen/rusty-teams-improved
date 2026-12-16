@@ -121,6 +121,7 @@ settings:
     theme: DESIGN
     appearance_and_sound: DARSTELLUNG UND TON
     sound: TON
+    spellcheck: RECHTSCHREIBPRÜFUNG
     access: "ZUGRIFF"
     audio_devices: "AUDIOGERÄTE"
     camera: "KAMERA"
@@ -253,6 +254,12 @@ settings:
     behavior_auto: Alle Nachrichten automatisch übersetzen
     behavior_never: Nie übersetzen
     never_translate: Nachrichten in diesen Sprachen nie übersetzen
+    spellcheck: Rechtschreibprüfung
+    spellcheck_detail: Falsch geschriebene Wörter im Eingabefeld unterstreichen
+    spellcheck_languages: Sprachen
+    spellcheck_languages_detail: Wörterbücher, die das System nicht hat, werden von GitHub (wooorm/dictionaries) geladen
+    spellcheck_download_failed: "Download fehlgeschlagen: %{languages}"
+    spellcheck_downloading: "%{language} (wird geladen...)"
   notifications:
     flash_taskbar: Taskleiste bei Benachrichtigungen blinken lassen
     flash_taskbar_detail: "Bei neuen Nachrichten, bis Sie das Fenster öffnen"
@@ -537,6 +544,7 @@ install:
 calls:
   notice:
     not_connected: Noch nicht mit Teams verbunden
+    call_elsewhere: "Du bist schon in einem Anruf in einer anderen Organisation"
     read_only: Anrufe sind im Nur-Lesen-Modus deaktiviert
     not_callable: Dieser Chat kann nicht angerufen werden
     meeting_unavailable: Dieser Besprechung kann nicht beigetreten werden
@@ -591,8 +599,10 @@ calls:
     hold_change_failed: Halten ist fehlgeschlagen
     recording_stop_failed: Die Aufzeichnung konnte nicht gestoppt werden
     background_image_failed: Dieses Hintergrundbild konnte nicht verwendet werden
+    camera_effects_failed: Die Kameraeffekte konnten nicht gestartet werden. Ihr Video bleibt ausgeblendet, solange ein Hintergrund ausgewählt ist.
     camera_stopped: "Kamera gestoppt: %{detail}"
     screen_share_stopped: "Bildschirmfreigabe gestoppt: %{detail}"
+    share_stopped_group_call: "Bildschirmfreigabe gestoppt, weil aus dem Anruf ein Gruppenanruf wurde"
     admit_failed: Diese Person konnte nicht zugelassen werden
     admit_all_failed: Nicht alle konnten zugelassen werden
     deny_failed: Diese Person konnte nicht abgewiesen werden
@@ -618,6 +628,8 @@ calls:
     mic_unavailable_sharing: "Das Mikrofon konnte beim Teilen des Tons nicht erfasst werden, die anderen können Sie nicht hören"
     computer_sound_failed: "Der Computerton konnte nicht gestartet werden, die Freigabe läuft ohne ihn"
     mic_processing_failed: "Die Mikrofonverarbeitung konnte nicht gestartet werden, das Standardmikrofon wird verwendet"
+    mic_starting: "Ihr Mikrofon startet noch, die anderen können Sie noch nicht hören"
+    mic_start_failed: "Ihr Mikrofon konnte nicht gestartet werden, die anderen können Sie nicht hören. Schalten Sie sich stumm und heben Sie die Stummschaltung wieder auf, oder wählen Sie ein anderes Mikrofon."
     device_disconnected: "%{detail} wurde getrennt."
     device_disconnected_using: "%{detail} wurde getrennt. %{detail2} wird verwendet."
     stop_reason_macos: "macOS hat die Aufnahme beendet"
@@ -739,6 +751,8 @@ calls:
     err_no_email: "Für %{name} wurde keine E-Mail-Adresse gefunden."
     err_ics_delete: "Schreibgeschützte ICS-Abonnements erlauben kein Löschen von Terminen"
     err_ics_rsvp: "Schreibgeschützte ICS-Abonnements erlauben keine Antworten auf Einladungen"
+    err_other_outlook_delete: "Schreibgeschützte Outlook-Kalender können keine Termine löschen"
+    err_other_outlook_rsvp: "Schreibgeschützte Outlook-Kalender können keine Antwort senden"
     err_cancelled: "Die Anfrage wurde abgebrochen."
     partial_create: "Besprechungslink bereit, aber das Schreiben in den Kalender ist fehlgeschlagen für %{calendars}: %{url}"
     repeat_never: "Wird nicht wiederholt"
@@ -1052,6 +1066,8 @@ calendar:
     next_month_short: Nächster Monat
     add_calendar: Kalender hinzufügen
     my_calendars: Meine Kalender
+    outlook_groups: Gruppen
+    outlook_no_access: Kein Zugriff
     show_all: Alle anzeigen
     show_fewer: Weniger anzeigen
     series: Serie
@@ -1342,6 +1358,8 @@ sidebar:
     user_added: "Benutzer hinzugefügt"
     user_joined: "Benutzer beigetreten"
 shortcuts:
+  search: "Aktion oder Tastenkombination suchen"
+  empty: "Keine passenden Tastenkombinationen"
   title: Tastenkürzel
   group:
     general: Allgemein
@@ -1591,6 +1609,9 @@ conversation:
   no_posts: "In diesem Kanal gibt es noch keine Beiträge"
 proposal:
   send_and_allow: Senden und erlauben für
+  duration_minutes: "%{minutes} Min."
+  duration_hours: "%{hours} Std."
+  duration_hours_minutes: "%{hours} Std. %{minutes} Min."
   free_writing: "%{agent} schreibt hier bis %{time} ohne Prüfung"
   just_now: gerade eben
   minutes_ago: "vor %{count} Min."
@@ -1603,11 +1624,24 @@ proposal:
   mentions: "Erwähnungen: %{names}"
   edit: Bearbeiten
   discard: Verwerfen
+  request_changes: Änderung wünschen
+  request_changes_placeholder: "Was soll %{agent} ändern?"
+  send_feedback: "An %{agent} senden"
+  revision_waiting: "Wartet auf neue Fassung von %{agent}: %{feedback}"
 composer:
   emoji_gifs_stickers: "Emoji, GIFs und Sticker"
   placeholder: Nachricht eingeben
   message_to: "Nachricht an %{name}"
   reply_in_thread: Im Thread antworten
+  spelling:
+    finding_suggestions: Vorschläge werden gesucht...
+    no_suggestions: Keine Vorschläge
+    add_to_dictionary: Zum Wörterbuch hinzufügen
+  menu:
+    cut: Ausschneiden
+    copy: Kopieren
+    paste: Einfügen
+    select_all: Alles auswählen
   attach:
     attach_failed: "%{name} konnte nicht angehängt werden."
     button: "Datei anhängen"
@@ -1803,6 +1837,7 @@ composer:
 fun_picker:
   popular: Beliebt
   recent: Zuletzt verwendet
+  custom: Benutzerdefiniert
   all_emojis: Alle Emojis
   search_emoji: Emoji suchen
   search_gifs: GIFs suchen
@@ -2257,6 +2292,10 @@ chat_menu:
   leave_n: "Die %{count} anderen Mitglieder sehen, dass Sie den Chat verlassen haben. Sie können nur zurückkehren, wenn Sie jemand hinzufügt."
   leave_one: "Das andere Mitglied sieht, dass Sie den Chat verlassen haben. Sie können nur zurückkehren, wenn Sie jemand hinzufügt."
   leave_title: "„%{title}“ verlassen?"
+  let_agents_write: Agent hier schreiben lassen
+  let_agents_write_hint: Ohne Review, für
+  until_end_of_day: Bis Tagesende
+  stop_agents_writing: "Beenden (bis %{time})"
   manage_notifications: "Benachrichtigungen verwalten"
   mark_read: "Als gelesen markieren"
   mark_unread: "Als ungelesen markieren"
@@ -2501,6 +2540,7 @@ agent_run:
   not_from_app: "Diese Sitzung wurde nicht aus dieser App gestartet, öffnen Sie sie in Ihrem Terminal"
   wsl_distro: "WSL - %{distro}"
   wakes_up: "Wacht um %{time} auf - %{reason}"
+  revision_requested: "Änderung gewünscht - %{feedback}"
   woke_up: "Aufgewacht - %{reason}"
   age_now: "jetzt"
   age_minutes: "%{n} Min."
