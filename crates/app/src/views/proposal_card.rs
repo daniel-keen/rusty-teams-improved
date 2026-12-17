@@ -124,16 +124,26 @@ fn free_writing_offer(
             .on_click(move |_, window, cx| allow(minutes, window, cx))
     });
     let asked = ask.map(|ask| {
-        let reason = (!ask.reason.is_empty())
-            .then(|| format!(": {}", ask.reason))
-            .unwrap_or_default();
+        let duration = duration_label(ask.minutes);
+        let text = if ask.reason.is_empty() {
+            tr_with(
+                "proposal.free_writing_request",
+                &[("agent", agent), ("duration", &duration)],
+            )
+        } else {
+            tr_with(
+                "proposal.free_writing_request_reason",
+                &[
+                    ("agent", agent),
+                    ("duration", &duration),
+                    ("reason", &ask.reason),
+                ],
+            )
+        };
         div()
             .text_size(px(12.))
             .text_color(theme::text_muted())
-            .child(format!(
-                "{agent} asks to keep writing here without review for {}{reason}",
-                duration_label(ask.minutes)
-            ))
+            .child(text)
     });
     Some(FreeWritingOffer {
         asked,
@@ -176,14 +186,12 @@ fn slim_bar(selector: &'static str, text: String) -> Div {
 }
 
 pub fn free_writing_bar(agent: &str, until: DateTime<Utc>, stop: CardAction) -> Div {
-    let until = until
-        .with_timezone(&chrono::Local)
-        .format(crate::format::clock_format());
+    let until = crate::format::clock_label(&until.with_timezone(&chrono::Local));
     slim_bar(
         FREE_WRITING_BAR,
         tr_with(
             "proposal.free_writing",
-            &[("agent", agent), ("time", &until.to_string())],
+            &[("agent", agent), ("time", &until)],
         ),
     )
     .child(card_button(
@@ -449,12 +457,7 @@ fn header_text(entry: &ProposalEntry, now: DateTime<Utc>) -> (String, Hsla, Opti
                 "proposal.outdated",
                 &[
                     ("agent", &agent),
-                    (
-                        "time",
-                        &answered_at
-                            .format(crate::format::clock_format())
-                            .to_string(),
-                    ),
+                    ("time", &crate::format::clock_label(answered_at)),
                 ],
             ),
             theme::text_muted(),

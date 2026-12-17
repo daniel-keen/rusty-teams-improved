@@ -28,14 +28,14 @@
 Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danieldaeschle/rusty-teams) (`v0.10.1+`) with the following additions and fixes:
 
 - **One-click GitHub self-updater (Windows & macOS)** — periodically checks `daniel-keen/rusty-teams-improved` releases (plus manual check in Settings / Help menu), displays a top-bar **`Update v...`** pill when a newer version is available, verifies SHA-256 integrity, and downloads, swaps (`.exe` on Windows / `.app` bundle on macOS), and relaunches in place.
-- **macOS Dock unread badge** — shows the live unread count badge on the macOS Dock icon (and clears it when all chats are read).
+- **macOS Dock unread badge (macOS 14–26)** — requests `UNUserNotificationCenter` badge authorization and shows the live unread count badge on the macOS Dock icon (clearing when all chats are read).
 - **Full scrollable reaction picker** — browse all ~1,537 Teams-supported reactions in a virtualized scrollable list below Recently Used alongside org custom emoji (with search expanded to 240 results).
 - **Reorderable left navigation rail** — drag-and-drop left rail buttons into your preferred order.
 - **Clearer unread chat & channel indicators** — unread items stand out with a left accent bar and subtle row tint on top of upstream's muted read-chat titles.
 - **DLP / policy-blocked & upload error details** — shows policy-blocked (DLP) message details and upload/send failure reasons inline.
 - **Extended video clip support** — adds `<URIObject>` and Graph `hostedContents` clip fallbacks alongside upstream's in-app AMS video playback.
 - **Message editor paste crash fix** — prevents panics when pasting multi-line text while editing a formatted message.
-- **macOS audio & display refinements** — crisp Retina text rendering (CoreGraphics font smoothing disabled by default) and automatic CoreAudio playout reinitialization when Bluetooth headsets change output channels.
+- **macOS display refinements** — crisp Retina text rendering (CoreGraphics font smoothing disabled by default).
 - **Realtime reliability** — handles Trouter disconnect frames cleanly and forces token refresh on failed handshakes.
 
 ## Why
@@ -135,6 +135,7 @@ After each call, a pseudonymized call report is saved to the app data folder `ca
 - The browser runs headless with its own profile. It only shows a window when Teams asks you to sign in.
 - `--endpoint` connects to a Chrome you started yourself.
 - On macOS, if clicking Chrome in the Dock opens no window after Rusty Teams starts, quit both apps and run `open --env TEAMS_CHROME_FIRST=1 -a "Rusty Teams"`. For that run, Rusty Teams starts Google Chrome hidden before its own headless Chrome if Chrome is closed. This can restore personal tabs. The two profiles stay separate.
+- On macOS, the Firefox Dock icon can activate the headless Teams session without opening a window. Run `open -n -a Firefox` to open your regular Firefox window, or pick a different Teams session browser under Settings > General.
 
 </details>
 
@@ -229,7 +230,7 @@ It signs you in through a real Teams web page and lets that page make the API ca
 ┌─ Hidden browser page on teams.cloud.microsoft, own profile ──────┐
 │                                                                  │
 │  Windows        embedded WebView2 (crate webview)                │
-│  Linux, macOS   your browser, headless (crate browser)           │
+│  Linux, macOS   your browser, headless, over a pipe (browser)    │
 │                                                                  │
 └─────────────────────────────────┬────────────────────────────────┘
                                   │
@@ -292,14 +293,17 @@ It signs you in through a real Teams web page and lets that page make the API ca
 <details>
 <summary><b>Build and test commands</b></summary>
 
+Building a macOS `.app` requires the Xcode Command Line Tools and [rustup](https://rustup.rs/). The build script uses `rustup` to add the Rust target for the selected Mac architecture.
+
 | Task | Command |
 |---|---|
 | Tests | `cargo test` |
 | Windows `.exe` from WSL or Linux | `scripts/build-windows.sh crates/app teams` |
-| macOS `.app` for Apple Silicon (Xcode CLT only) | `scripts/build-macos.sh crates/app teams` |
-| macOS `.app` for Intel Macs (Xcode CLT only) | `MACOS_TARGET=x86_64-apple-darwin scripts/build-macos.sh crates/app teams` |
+| macOS `.app` for Apple Silicon | `scripts/build-macos.sh crates/app teams` |
+| macOS `.app` for Intel Macs | `MACOS_TARGET=x86_64-apple-darwin scripts/build-macos.sh crates/app teams` |
 | Linux packages in `dist/release` (deb and rpm need [nfpm](https://nfpm.goreleaser.com)) | `packaging/linux/package.sh` |
 | Against Chrome on a debug port | `cargo run -p app -- --endpoint http://127.0.0.1:9222` |
+| Sign-in Chrome with its debug port, for `scripts/*.mjs` (any program on the computer can then drive the session) | `TEAMS_DEBUG_PORT=1 cargo run -p app` |
 
 </details>
 

@@ -16,19 +16,18 @@
 
 #pragma once
 
+#include <atomic>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
 
-#if defined(__APPLE__) && !defined(WEBRTC_IOS)
-#include <CoreAudio/CoreAudio.h>
-#include <memory>
-#include <mutex>
-#endif
-
 #include "api/environment/environment.h"
 #include "api/scoped_refptr.h"
 #include "api/sequence_checker.h"
+#include "api/task_queue/pending_task_safety_flag.h"
+#include "api/units/time_delta.h"
+#include "livekit/mac_output_format_watcher.h"
 #include "livekit/synthetic_audio_device.h"
 #include "modules/audio_device/include/audio_device.h"
 #include "modules/audio_device/include/audio_device_defines.h"
@@ -285,6 +284,20 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   bool EnsurePlatformAdmCreated() RTC_RUN_ON(worker_thread_);
   bool InitPlatformAdm() RTC_RUN_ON(worker_thread_);
 
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+  // Starts watching the output format when the platform ADM plays, stops otherwise. Called
+  // before every platform InitPlayout and StartPlayout (MacOutputFormatWatcher, ADR 0044).
+  void ArmOutputFormatWatch() RTC_RUN_ON(worker_thread_);
+  void DisarmOutputFormatWatch() RTC_RUN_ON(worker_thread_);
+  // The CoreAudio device the platform ADM plays to, nullopt for the system default.
+  std::optional<AudioObjectID> PlayoutDeviceId() RTC_RUN_ON(worker_thread_);
+  // Stops and reopens the platform playout, so InitPlayout reads the new device format.
+  // Retried with a growing delay while it fails, at most kRestartAttempts times.
+  void RestartPlatformPlayout(int attempt) RTC_RUN_ON(worker_thread_);
+  static constexpr webrtc::TimeDelta kRestartDelay = webrtc::TimeDelta::Millis(250);
+  static constexpr int kRestartAttempts = 4;
+#endif
+
   const webrtc::Environment env_;
   webrtc::Thread* const worker_thread_;
 
@@ -339,37 +352,18 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   std::optional<bool> selected_stereo_recording_
       RTC_GUARDED_BY(worker_thread_);
 
-#if defined(__APPLE__) && !defined(WEBRTC_IOS)
-  struct MacFormatWatchState {
-    std::mutex mutex;
-    AdmProxy* proxy = nullptr;
-    webrtc::Thread* worker_thread = nullptr;
-    std::weak_ptr<MacFormatWatchState> self;
-  };
-
-  AudioDeviceID ResolveMacPlayoutDeviceId() const RTC_RUN_ON(worker_thread_);
-  void SnapshotMacPlayoutFormat() RTC_RUN_ON(worker_thread_);
-  void StartMacPlayoutFormatWatch() RTC_RUN_ON(worker_thread_);
-  void StopMacPlayoutFormatWatch() RTC_RUN_ON(worker_thread_);
-  void OnMacPlayoutFormatChangedOnWorker(AudioObjectID device_id)
-      RTC_RUN_ON(worker_thread_);
-  void ReinitMacPlayoutOnWorker(AudioDeviceID device_id,
-                                uint32_t expected_channels,
-                                int retries_remaining)
-      RTC_RUN_ON(worker_thread_);
-  static OSStatus OnMacPlayoutFormatChanged(
-      AudioObjectID object_id,
-      UInt32 number_addresses,
-      const AudioObjectPropertyAddress* addresses,
-      void* client_data);
-
-  std::shared_ptr<MacFormatWatchState> mac_watch_state_;
-  AudioDeviceID init_playout_device_ RTC_GUARDED_BY(worker_thread_) =
-      kAudioObjectUnknown;
-  uint32_t init_playout_channels_ RTC_GUARDED_BY(worker_thread_) = 0;
-  AudioDeviceID watched_playout_device_ RTC_GUARDED_BY(worker_thread_) =
-      kAudioObjectUnknown;
-  uint32_t watched_playout_channels_ RTC_GUARDED_BY(worker_thread_) = 0;
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+  // Created on the first platform playout, destroyed (which waits for its callbacks) in the
+  // destructor before the flag below is cleared.
+  std::unique_ptr<MacOutputFormatWatcher> output_format_watcher_
+      RTC_GUARDED_BY(worker_thread_);
+  // Guards the restart tasks posted from the watcher's queue against a destroyed proxy.
+  const webrtc::scoped_refptr<webrtc::PendingTaskSafetyFlag> restart_safety_ =
+      webrtc::PendingTaskSafetyFlag::CreateDetached();
+  // Bumped on every format change; only the task of the last change restarts.
+  std::atomic<uint64_t> restart_generation_{0};
+  // The playout index the platform ADM accepted (it rejects WindowsDeviceType on macOS).
+  std::optional<uint16_t> playout_device_index_ RTC_GUARDED_BY(worker_thread_);
 #endif
 };
 

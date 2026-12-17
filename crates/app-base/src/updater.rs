@@ -349,32 +349,46 @@ fn swap_macos_bundle(
 }
 
 #[cfg(target_os = "macos")]
+const MACOS_RELAUNCH_SCRIPT: &str = r#"pid="$1"
+backup="$2"
+app="$3"
+shift 3
+i=0
+while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 300 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+rm -rf "$backup"
+if [ "$#" -gt 0 ]; then
+  exec /usr/bin/open -a "$app" --args "$@"
+else
+  exec /usr/bin/open -a "$app"
+fi"#;
+
+#[cfg(target_os = "macos")]
 fn install_macos_bundle_and_relaunch(
     app_bundle: &Path,
     paths: &UpdatePaths,
 ) -> Result<(), String> {
+    use std::process::Stdio;
+
     let backup = swap_macos_bundle(app_bundle, &paths.update_exe, &paths.version_file)?;
     let restart_args = crate::start_flags::current_restart_arguments();
-    let mut cmd = Command::new("/usr/bin/open");
-    cmd.args(["-n", "-a"])
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", MACOS_RELAUNCH_SCRIPT, "rusty-teams-relaunch"])
+        .arg(std::process::id().to_string())
+        .arg(&backup)
         .arg(app_bundle)
-        .args(["--env", &format!("{RELAUNCH_ENV}={}", std::process::id())]);
-    if !restart_args.is_empty() {
-        cmd.arg("--args").args(&restart_args);
-    }
-    match cmd.status() {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => {
-            let _ = std::fs::remove_dir_all(app_bundle);
-            let _ = std::fs::rename(&backup, app_bundle);
-            Err(format!(
-                "Failed to relaunch updated app (open exited with {status})"
-            ))
-        }
+        .args(&restart_args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    match cmd.spawn() {
+        Ok(_) => Ok(()),
         Err(error) => {
             let _ = std::fs::remove_dir_all(app_bundle);
             let _ = std::fs::rename(&backup, app_bundle);
-            Err(format!("Failed to relaunch updated app: {error}"))
+            Err(format!("Failed to schedule updated app relaunch: {error}"))
         }
     }
 }
@@ -771,6 +785,15 @@ mod tests {
         );
         assert!(!zip_path.exists());
         assert!(!version_file.exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_relaunch_script_avoids_duplicate_dock_instance() {
+        assert!(MACOS_RELAUNCH_SCRIPT.contains("kill -0"));
+        assert!(MACOS_RELAUNCH_SCRIPT.contains("rm -rf \"$backup\""));
+        assert!(MACOS_RELAUNCH_SCRIPT.contains("/usr/bin/open -a \"$app\""));
+        assert!(!MACOS_RELAUNCH_SCRIPT.contains("open -n"));
     }
 
     #[cfg(unix)]

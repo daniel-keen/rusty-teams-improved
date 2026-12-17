@@ -44,7 +44,7 @@ jobs:
       CXX: clang++-21
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang-21
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-linux
 
@@ -147,7 +147,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -179,7 +179,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -206,7 +206,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -240,7 +240,7 @@ jobs:
       attestations: write
     steps:
       # Full history and tags for the release notes.
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -379,6 +379,40 @@ jobs:
           files: release/*
           body_path: ${{ runner.temp }}/notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      # Points the Homebrew cask (Casks/rusty-teams.rb) at a stable release. Never moves it back.
+      - name: Update Homebrew cask
+        if: steps.package.outputs.publish == 'true' && !contains(github.ref_name, '-')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          zip="release/rusty-teams-$ver-macos-arm64.zip"
+          if [[ ! -f "$zip" ]]; then
+            echo "No macOS zip, the cask stays as it is."
+            exit 0
+          fi
+          sha="$(sha256sum "$zip" | cut -d' ' -f1)"
+          cask=Casks/rusty-teams.rb
+          # A push to main between the fetch and the push makes it fail; try again on top of it.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git checkout -q --detach FETCH_HEAD
+            current="$(sed -n -E 's/^  version "(.*)"$/\1/p' "$cask")"
+            [[ -n "$current" ]] || { echo "No version line in $cask." >&2; exit 1; }
+            newest="$(printf '%s\n%s\n' "$current" "$ver" | sort -V | tail -1)"
+            if [[ "$newest" != "$ver" ]] || grep -q "^  sha256 \"$sha\"$" "$cask"; then
+              echo "The cask is already at $current."
+              exit 0
+            fi
+            sed -i -E "s/^  version \".*\"$/  version \"$ver\"/; s/^  sha256 \".*\"$/  sha256 \"$sha\"/" "$cask"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "chore(release): Homebrew cask $ver" -- "$cask"
+            git push origin HEAD:main && exit 0
+            sleep $((attempt * 5))
+          done
+          exit 1
 
       - name: Fail when an asset is missing
         if: always() && !cancelled() && steps.package.outputs.complete != 'true'

@@ -289,6 +289,7 @@ dependencies = [
  "directories",
  "embed-resource",
  "gpui-kit",
+ "gpui-pre-linux",
  "gpui-pre-reqwest-client",
  "graph",
  "image",
@@ -1139,6 +1140,7 @@ dependencies = [
  "futures-util",
  "libc",
  "log",
+ "rusqlite",
  "serde",
  "serde_json",
  "session",
@@ -1259,6 +1261,7 @@ dependencies = [
  "image",
  "libc",
  "libwebrtc",
+ "log",
  "ndarray",
  "nokhwa",
  "objc2 0.6.5",
@@ -1537,6 +1540,8 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 name = "cli"
 version = "0.10.1"
 dependencies = [
+ "chatsvc",
+ "chrono",
  "clap",
  "graph",
  "session",
@@ -6874,6 +6879,9 @@ name = "ort-sys"
 version = "2.0.0-rc.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4af4763e553f916650b0bfe4b8d217d61c28607f6117e48b8ab5584d1138f22f"
+dependencies = [
+ "glob",
+]
 
 [[package]]
 name = "os_pipe"
