@@ -331,6 +331,10 @@ settings:
     density: Gęstość wiadomości
     read_receipts: Potwierdzenia przeczytania
     message_actions: Pokazuj akcje wiadomości po kliknięciu prawym przyciskiem
+    alt_arrow_switch: "Przełączaj czaty za pomocą Alt+Góra/Dół"
+    alt_arrow_switch_macos: "Przełączaj czaty za pomocą Option+Góra/Dół"
+    alt_arrow_switch_detail: "Użyj Alt+Góra i Alt+Dół, aby przejść do poprzedniego lub następnego czatu. Wyłącz, aby uniknąć przypadkowego przełączania."
+    alt_arrow_switch_detail_macos: "Użyj Option+Góra i Option+Dół, aby przejść do poprzedniego lub następnego czatu. Wyłącz, aby uniknąć przypadkowego przełączania."
     muted_section: Pokazuj wyciszone elementy we własnej sekcji
     enter_to: "Podczas pisania wiadomości naciśnij Enter, aby"
     markdown: Formatuj wiadomości za pomocą Markdown

@@ -331,6 +331,10 @@ settings:
     density: Densità dei messaggi
     read_receipts: Conferme di lettura
     message_actions: Mostra le azioni sui messaggi con il clic destro
+    alt_arrow_switch: "Cambia chat con Alt+Su/Giù"
+    alt_arrow_switch_macos: "Cambia chat con Option+Su/Giù"
+    alt_arrow_switch_detail: "Usa Alt+Su e Alt+Giù per passare alla chat precedente o successiva. Disattiva per evitare cambi accidentali."
+    alt_arrow_switch_detail_macos: "Usa Option+Su e Option+Giù per passare alla chat precedente o successiva. Disattiva per evitare cambi accidentali."
     muted_section: Mostra gli elementi disattivati in una sezione separata
     enter_to: "Quando scrivi un messaggio, premi INVIO per"
     markdown: Formatta i messaggi con Markdown

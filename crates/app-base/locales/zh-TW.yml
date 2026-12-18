@@ -331,6 +331,10 @@ settings:
     density: 訊息密度
     read_receipts: 已讀回條
     message_actions: 按右鍵時顯示訊息動作
+    alt_arrow_switch: "使用 Alt+上/下鍵切換聊天"
+    alt_arrow_switch_macos: "使用 Option+上/下鍵切換聊天"
+    alt_arrow_switch_detail: "使用 Alt+上鍵與 Alt+下鍵切換至上一個或下一個聊天。關閉可避免誤觸切換。"
+    alt_arrow_switch_detail_macos: "使用 Option+上鍵與 Option+下鍵切換至上一個或下一個聊天。關閉可避免誤觸切換。"
     muted_section: 在獨立區段顯示已靜音的項目
     enter_to: "撰寫訊息時，按下 Enter 鍵"
     markdown: 使用 Markdown 格式化訊息

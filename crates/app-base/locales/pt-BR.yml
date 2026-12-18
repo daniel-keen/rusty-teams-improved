@@ -283,6 +283,10 @@ settings:
     density: Densidade das mensagens
     read_receipts: Confirmações de leitura
     message_actions: Mostrar ações da mensagem ao clicar com o botão direito
+    alt_arrow_switch: "Alternar chats com Alt+Seta para cima/baixo"
+    alt_arrow_switch_macos: "Alternar chats com Option+Seta para cima/baixo"
+    alt_arrow_switch_detail: "Use Alt+Seta para cima e Alt+Seta para baixo para ir para o chat anterior ou seguinte. Desative para evitar alternâncias acidentais."
+    alt_arrow_switch_detail_macos: "Use Option+Seta para cima e Option+Seta para baixo para ir para o chat anterior ou seguinte. Desative para evitar alternâncias acidentais."
     muted_section: Mostrar itens silenciados em uma seção própria
     enter_to: "Ao escrever uma mensagem, pressionar Enter para"
     markdown: Formatar mensagens usando Markdown

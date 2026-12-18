@@ -331,6 +331,10 @@ settings:
     density: Densité des messages
     read_receipts: Accusés de lecture
     message_actions: Afficher les actions du message au clic droit
+    alt_arrow_switch: "Changer de conversation avec Alt+Haut/Bas"
+    alt_arrow_switch_macos: "Changer de conversation avec Option+Haut/Bas"
+    alt_arrow_switch_detail: "Utilisez Alt+Haut et Alt+Bas pour passer à la conversation précédente ou suivante. Désactivez cette option pour éviter les changements accidentels."
+    alt_arrow_switch_detail_macos: "Utilisez Option+Haut et Option+Bas pour passer à la conversation précédente ou suivante. Désactivez cette option pour éviter les changements accidentels."
     muted_section: Afficher les éléments en sourdine dans leur propre section
     enter_to: Lorsque vous écrivez un message, appuyez sur Entrée pour
     markdown: Mettre en forme les messages avec Markdown

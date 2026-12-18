@@ -26,9 +26,26 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
     let settings = state.account_chat_settings();
     let markdown_mode = state.markdown_mode;
     let actions_on_right_click = state.actions_on_right_click;
+    let alt_arrow_switch = state.alt_arrow_switch;
     let channel_post_order = state.channel_post_order;
-    let (section_app, markdown_app, receipts_app, actions_app) =
-        (app.clone(), app.clone(), app.clone(), app.clone());
+    let (section_app, alt_arrow_app, markdown_app, receipts_app, actions_app) = (
+        app.clone(),
+        app.clone(),
+        app.clone(),
+        app.clone(),
+        app.clone(),
+    );
+    let (alt_arrow_title, alt_arrow_detail) = if cfg!(target_os = "macos") {
+        (
+            tr("settings.chats.alt_arrow_switch_macos"),
+            tr("settings.chats.alt_arrow_switch_detail_macos"),
+        )
+    } else {
+        (
+            tr("settings.chats.alt_arrow_switch"),
+            tr("settings.chats.alt_arrow_switch_detail"),
+        )
+    };
     let channel_order_choices = CHANNEL_POST_ORDER
         .iter()
         .map(|option| {
@@ -52,6 +69,20 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             .on_click(move |_, _, cx| {
                 section_app.update(cx, |state, cx| {
                     state.set_chat_section(ChatSection::Muted, !muted_section, cx)
+                })
+            }),
+        )
+        .child(
+            toggle_row(
+                "settings-alt-arrow-switch",
+                alt_arrow_title,
+                alt_arrow_detail,
+                theme::text_muted(),
+                alt_arrow_switch,
+            )
+            .on_click(move |_, _, cx| {
+                alt_arrow_app.update(cx, |state, cx| {
+                    state.set_alt_arrow_switch(!alt_arrow_switch, cx)
                 })
             }),
         )

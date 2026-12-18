@@ -270,6 +270,10 @@ settings:
     density: Berichtdichtheid
     read_receipts: Leesbevestigingen
     message_actions: Berichtacties tonen bij rechtsklikken
+    alt_arrow_switch: "Van chat wisselen met Alt+Omhoog/Omlaag"
+    alt_arrow_switch_macos: "Van chat wisselen met Option+Omhoog/Omlaag"
+    alt_arrow_switch_detail: "Gebruik Alt+Omhoog en Alt+Omlaag om naar de vorige of volgende chat te gaan. Schakel uit om per ongeluk wisselen te voorkomen."
+    alt_arrow_switch_detail_macos: "Gebruik Option+Omhoog en Option+Omlaag om naar de vorige of volgende chat te gaan. Schakel uit om per ongeluk wisselen te voorkomen."
     muted_section: Gedempte items in een eigen sectie tonen
     enter_to: Als je een bericht schrijft, druk op Enter om
     markdown: Berichten opmaken met Markdown

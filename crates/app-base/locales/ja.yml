@@ -314,6 +314,10 @@ settings:
     density: メッセージの表示間隔
     read_receipts: 開封確認メッセージ
     message_actions: 右クリックでメッセージ アクションを表示する
+    alt_arrow_switch: "Alt+上/下キーでチャットを切り替える"
+    alt_arrow_switch_macos: "Option+上/下キーでチャットを切り替える"
+    alt_arrow_switch_detail: "Alt+上キーと Alt+下キーで前後のチャットに移動します。誤操作を防ぐにはオフにします。"
+    alt_arrow_switch_detail_macos: "Option+上キーと Option+下キーで前後のチャットに移動します。誤操作を防ぐにはオフにします。"
     muted_section: ミュートした項目を専用のセクションに表示する
     enter_to: "メッセージの入力中に Enter キーを押すと"
     markdown: Markdown を使ってメッセージを書式設定する

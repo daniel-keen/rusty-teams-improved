@@ -331,6 +331,10 @@ settings:
     density: İleti yoğunluğu
     read_receipts: Okundu bilgileri
     message_actions: İleti eylemlerini sağ tıklamada göster
+    alt_arrow_switch: "Alt+Yukarı/Aşağı ile sohbet değiştir"
+    alt_arrow_switch_macos: "Option+Yukarı/Aşağı ile sohbet değiştir"
+    alt_arrow_switch_detail: "Önceki veya sonraki sohbete geçmek için Alt+Yukarı ve Alt+Aşağı tuşlarını kullanın. Yanlışlıkla geçişi önlemek için kapatın."
+    alt_arrow_switch_detail_macos: "Önceki veya sonraki sohbete geçmek için Option+Yukarı ve Option+Aşağı tuşlarını kullanın. Yanlışlıkla geçişi önlemek için kapatın."
     muted_section: Sessize alınan öğeleri kendi bölümlerinde göster
     enter_to: İleti yazarken Enter tuşuna basınca
     markdown: İletileri markdown ile biçimlendir

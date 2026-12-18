@@ -331,6 +331,10 @@ settings:
     density: Nachrichtendichte
     read_receipts: Lesebestätigungen
     message_actions: Nachrichtenaktionen per Rechtsklick anzeigen
+    alt_arrow_switch: "Chats mit Alt+Nach-oben/Nach-unten wechseln"
+    alt_arrow_switch_macos: "Chats mit Option+Nach-oben/Nach-unten wechseln"
+    alt_arrow_switch_detail: "Alt+Nach-oben und Alt+Nach-unten wechseln zum vorherigen oder nächsten Chat. Ausschalten, um versehentliches Wechseln zu vermeiden."
+    alt_arrow_switch_detail_macos: "Option+Nach-oben und Option+Nach-unten wechseln zum vorherigen oder nächsten Chat. Ausschalten, um versehentliches Wechseln zu vermeiden."
     muted_section: Stummgeschaltete Einträge in eigenem Abschnitt anzeigen
     enter_to: Beim Schreiben einer Nachricht führt Eingabetaste zu
     markdown: Nachrichten mit Mark-down formatieren

@@ -299,6 +299,7 @@ fn shell_event(event: &AppEvent) -> bool {
             | AppEvent::StatusMessage
             | AppEvent::CalendarEventPeek
             | AppEvent::Settings(_)
+            | AppEvent::ChatSettings
             | AppEvent::Profile
             | AppEvent::Ring
             | AppEvent::MissedCall(_)
@@ -1591,9 +1592,14 @@ impl Render for AppShell {
                 }
             }),
         );
+        let key_context = if self.state.read(cx).alt_arrow_switch {
+            "AppShell"
+        } else {
+            "AppShell NoAltArrowChatSwitch"
+        };
         let shell = div()
             .id("app-shell")
-            .key_context("AppShell")
+            .key_context(key_context)
             .track_focus(&self.focus_handle);
         // Close (cmd-w) in the macOS Window menu takes the path of the close button:
         // into the tray when the setting says so, otherwise the app quits.

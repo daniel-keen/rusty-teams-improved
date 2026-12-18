@@ -15,6 +15,8 @@ const TEXT_FIELD_CONTEXT: &str = "Input";
 const COMPOSER_TEXT_FIELD_CONTEXT: &str = "Composer > Input";
 const OUTSIDE_COMPOSER_CONTEXT: &str = "!Composer";
 const OUTSIDE_TEXT_FIELD_CONTEXT: &str = "!Input && !Composer";
+const ALT_ARROW_CHAT_SWITCH_CONTEXT: &str = "!NoAltArrowChatSwitch";
+const ALT_ARROW_CHAT_SWITCH_TEXT_FIELD_CONTEXT: &str = "Input && !NoAltArrowChatSwitch";
 const ALTERNATE_KEYS: &[(&str, &str)] = &[
     ("Previous chat or channel", "ctrl-shift-tab"),
     ("Next chat or channel", "ctrl-tab"),
@@ -257,7 +259,21 @@ impl Shortcut {
         );
         keys.extend(self.mac_keys.filter(|_| cfg!(target_os = "macos")));
         keys.iter()
-            .flat_map(|keys| contexts.iter().map(|context| (self.bind)(keys, *context)))
+            .flat_map(|keys| {
+                let key_contexts: &[Option<&str>] = if self.scope == Scope::GlobalOverTextFields
+                    && matches!(*keys, "alt-up" | "alt-down")
+                {
+                    &[
+                        Some(ALT_ARROW_CHAT_SWITCH_CONTEXT),
+                        Some(ALT_ARROW_CHAT_SWITCH_TEXT_FIELD_CONTEXT),
+                    ]
+                } else {
+                    contexts
+                };
+                key_contexts
+                    .iter()
+                    .map(move |context| (self.bind)(keys, *context))
+            })
             .collect()
     }
 }
@@ -666,6 +682,30 @@ mod tests {
                 Some(action_of(label)),
                 "{keys}"
             );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn alt_arrow_chat_switch_can_be_disabled_without_breaking_ctrl_tab(cx: &mut TestAppContext) {
+        registered(cx);
+        let action_of = |label: &str| {
+            action_name(
+                SHORTCUTS
+                    .iter()
+                    .find(|shortcut| shortcut.label == label)
+                    .unwrap(),
+            )
+        };
+        let prev = Some(action_of("Previous chat or channel"));
+        let next = Some(action_of("Next chat or channel"));
+
+        let disabled = ["AppShell NoAltArrowChatSwitch"];
+        let disabled_typing = ["AppShell NoAltArrowChatSwitch", "Composer", "Input"];
+        for contexts in [disabled.as_slice(), disabled_typing.as_slice()] {
+            assert_eq!(bound_action(cx, "alt-up", contexts), None);
+            assert_eq!(bound_action(cx, "alt-down", contexts), None);
+            assert_eq!(bound_action(cx, "ctrl-shift-tab", contexts), prev);
+            assert_eq!(bound_action(cx, "ctrl-tab", contexts), next);
         }
     }
 }

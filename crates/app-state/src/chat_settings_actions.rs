@@ -11,6 +11,7 @@ use crate::runtime;
 
 const META_MARKDOWN_MODE: &str = "compose.markdown_mode";
 const META_ACTIONS_ON_RIGHT_CLICK: &str = "chat.message_actions_on_right_click";
+const META_ALT_ARROW_SWITCH: &str = "chat.alt_arrow_switch";
 const META_CHANNEL_POST_ORDER: &str = "chat.channel_post_order";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -47,6 +48,15 @@ pub fn stored_actions_on_right_click(store: &Store) -> bool {
         .flatten()
         .as_deref()
         == Some("true")
+}
+
+pub fn stored_alt_arrow_switch(store: &Store) -> bool {
+    store
+        .meta(META_ALT_ARROW_SWITCH)
+        .ok()
+        .flatten()
+        .as_deref()
+        != Some("false")
 }
 
 pub fn stored_channel_post_order(store: &Store) -> ChannelPostOrder {
@@ -137,6 +147,16 @@ impl AppState {
         cx.notify();
     }
 
+    pub fn set_alt_arrow_switch(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.alt_arrow_switch = enabled;
+        let _ = self.store.set_meta(
+            META_ALT_ARROW_SWITCH,
+            if enabled { "true" } else { "false" },
+        );
+        cx.emit(AppEvent::ChatSettings);
+        cx.notify();
+    }
+
     pub fn set_channel_post_order(&mut self, order: ChannelPostOrder, cx: &mut Context<Self>) {
         if self.channel_post_order == order {
             return;
@@ -219,6 +239,16 @@ mod tests {
         assert!(!stored_actions_on_right_click(&store));
         store.set_meta(META_ACTIONS_ON_RIGHT_CLICK, "true").unwrap();
         assert!(stored_actions_on_right_click(&store));
+    }
+
+    #[test]
+    fn alt_arrow_switch_is_a_local_setting_that_starts_on() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(stored_alt_arrow_switch(&store));
+        store.set_meta(META_ALT_ARROW_SWITCH, "false").unwrap();
+        assert!(!stored_alt_arrow_switch(&store));
+        store.set_meta(META_ALT_ARROW_SWITCH, "true").unwrap();
+        assert!(stored_alt_arrow_switch(&store));
     }
 
     #[test]
