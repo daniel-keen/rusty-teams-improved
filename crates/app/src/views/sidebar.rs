@@ -46,7 +46,7 @@ use crate::sidebar_model::{
     team_name_style, visible_channel_ids, wants_older_chats,
 };
 use crate::theme;
-use app_ui_kit::render::elements::emoji_label;
+use app_ui_kit::render::elements::{emoji_label, emoji_text};
 use gpui_kit::component::input::InputState;
 
 pub(crate) mod channel_filter_bar;
@@ -449,7 +449,7 @@ fn local_preview_row(preview: &LocalPreview, color: Hsla) -> Div {
                     .text_color(theme::accent_text())
                     .child(tr("sidebar.draft_prefix")),
             )
-            .child(div().truncate().child(text.clone())),
+            .child(div().truncate().child(emoji_text(text.clone()))),
         LocalPreview::NotSent => row.child(
             div()
                 .flex_none()
@@ -1219,7 +1219,7 @@ impl SidebarView {
                             preview.font_weight(FontWeight::SEMIBOLD)
                         })
                         .text_color(preview_color)
-                        .child(div().truncate().child(text))
+                        .child(div().truncate().child(emoji_text(text)))
                 }),
             };
             v_flex()

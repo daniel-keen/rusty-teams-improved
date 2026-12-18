@@ -29,7 +29,7 @@ Built on top of upstream [`danieldaeschle/rusty-teams`](https://github.com/danie
 
 - **One-click GitHub self-updater (Windows & macOS)** — periodically checks `daniel-keen/rusty-teams-improved` releases (plus manual check in Settings / Help menu), displays a top-bar **`Update v...`** pill when a newer version is available, verifies SHA-256 integrity, and downloads, swaps (`.exe` on Windows / `.app` bundle on macOS), and relaunches in place.
 - **macOS Dock unread badge (macOS 14–26)** — requests `UNUserNotificationCenter` badge authorization and shows the live unread count badge on the macOS Dock icon (clearing when all chats are read).
-- **Full scrollable reaction picker** — browse all ~1,537 Teams-supported reactions in a virtualized scrollable list below Recently Used alongside org custom emoji (with search expanded to 240 results).
+- **Toggleable `Option+Up/Down` (`Alt+Up/Down`) chat switching** — new setting under **Settings → Chats and channels → Chat list** to disable `Option+Up/Down` (macOS) / `Alt+Up/Down` (Windows/Linux) chat switching while keeping `Ctrl+Tab` / `Ctrl+Shift+Tab`.
 - **Reorderable left navigation rail** — drag-and-drop left rail buttons into your preferred order.
 - **Clearer unread chat & channel indicators** — unread items stand out with a left accent bar and subtle row tint on top of upstream's muted read-chat titles.
 - **DLP / policy-blocked & upload error details** — shows policy-blocked (DLP) message details and upload/send failure reasons inline.
@@ -210,6 +210,8 @@ export TEAMS_GOOGLE_CLIENT_SECRET="…"
 Rusty Teams never sees your password and never stores a token.
 It signs you in through a real Teams web page and lets that page make the API calls.
 
+It never sees your password: the Microsoft session stays in the sign-in browser profile, and Google Calendar refresh tokens go to the OS keyring. The app starts from a local cache, then syncs live over the Teams realtime socket.
+
 ```text
 ┌─ Rusty Teams (Rust) ─────────────────────────────────────────────┐
 │                                                                  │
@@ -313,10 +315,17 @@ Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.
 
 ### Maintainers
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/img/maintainers-dark.svg">
-  <img src="site/assets/img/maintainers-light.svg" width="400" alt="Maintainers: Daniel Däschle (creator, maintainer) and Joe Mild (maintainer)">
-</picture>
+<a href="https://github.com/danieldaeschle">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/assets/img/maintainers-danieldaeschle-dark.svg">
+    <img src="site/assets/img/maintainers-danieldaeschle-light.svg" width="200" alt="Daniel Däschle, creator and maintainer">
+  </picture>
+</a><a href="https://github.com/d0dg3r">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/assets/img/maintainers-d0dg3r-dark.svg">
+    <img src="site/assets/img/maintainers-d0dg3r-light.svg" width="200" alt="Joe Mild, maintainer">
+  </picture>
+</a>
 
 ### Everyone who contributed
 
